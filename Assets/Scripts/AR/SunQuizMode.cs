@@ -58,7 +58,7 @@ namespace SolarSystemAR
         private void Awake()
         {
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            circle = BuildCircle();
+            circle = LabSkin.Circle;
             BuildUI();
             Refresh();
         }
@@ -494,31 +494,6 @@ namespace SolarSystemAR
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
             text.verticalOverflow = VerticalWrapMode.Overflow;
             return text;
-        }
-
-        private static Sprite BuildCircle()
-        {
-            const int size = 128;
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            {
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear,
-                hideFlags = HideFlags.HideAndDontSave
-            };
-            var pixels = new Color32[size * size];
-            float half = size * .5f;
-            for (int y = 0; y < size; y++)
-                for (int x = 0; x < size; x++)
-                {
-                    float distance = new Vector2(x + .5f - half, y + .5f - half).magnitude - (half - 1f);
-                    byte alpha = (byte)Mathf.RoundToInt(Mathf.Clamp01(.5f - distance) * 255f);
-                    pixels[y * size + x] = new Color32(255, 255, 255, alpha);
-                }
-            texture.SetPixels32(pixels);
-            texture.Apply(false, true);
-            var sprite = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(.5f, .5f), 100f);
-            sprite.hideFlags = HideFlags.HideAndDontSave;
-            return sprite;
         }
 
         private void OnDestroy()

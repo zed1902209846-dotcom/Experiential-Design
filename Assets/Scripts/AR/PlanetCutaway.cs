@@ -12,8 +12,10 @@ namespace SolarSystemAR
         {
             public RectTransform holder, leader, root, line, dot;
             public CanvasGroup group, leaderGroup;
-            public Image fill;
+            public Image fill, lineImage;
             public Text title, size;
+            public Vector2? shown;   // 实际显示的标签中心：小幅抖动不跟
+            public bool moving;
         }
 
         private enum Side { Right, Left, Below, Above }
@@ -42,14 +44,17 @@ namespace SolarSystemAR
         // 素材网格的切口：去掉的是 y > 0 且 z < 0 的四分之一（沿 x 轴的楔形）。
         private static readonly Vector3 OpenDirection = new Vector3(0, .7071f, -.7071f);
         private static readonly Vector3 OpenUp = new Vector3(0, .7071f, .7071f);
-        // 引线锚点放在 z = 0 那个半圆切面上；屏幕右侧对应模型的 -x。
-        private static readonly Vector3 AnchorRight = new Vector3(-.8f, .6f, 0);
-        private static readonly Vector3 AnchorLeft = new Vector3(.8f, .6f, 0);
+        // 编号圆点放在 z = 0 那个半圆切面上；切口对着镜头时，屏幕右侧对应模型的 +x。
+        // 各层的点沿不同角度排开（外层偏上、内层靠近水平中线），在屏幕上上下错开，不会挤在一条线上。
+        private const float OuterAngle = 62f, InnerAngle = 8f;
         // 正对楔形时两个切面会拼成一个平面圆，看不出立体感；偏转一点能同时看到切面和球壳。
         private const float ViewYaw = 32f, ViewPitch = 12f;
         private static readonly int BaseMap = Shader.PropertyToID("_BaseMap");
 
-        private const float LabelWidth = 270f, LabelHeight = 64f, LabelGap = 10f, Gutter = 34f;
+        private const float LabelWidth = 290f, LabelHeight = 64f, LabelGap = 12f, Gutter = 34f;
+        private const float MarkerSize = 34f, HoldDistance = 14f;
+        // 遮挡面积的单位是画布单位²（一个标签约 18,000）：排在星球上下方要多付一点代价，换边也要明显更好才换。
+        private const float SidePenalty = 4000f, KeepSideBonus = 1500f;
         private static Mesh wedgeShell;
 
         private static readonly Color Accent = new Color(.32f, .88f, .96f);
@@ -65,6 +70,7 @@ namespace SolarSystemAR
         private PlanetCutawayLibrary library;
         private RectTransform canvasRect, lineLayer;
         private SunQuizMode quiz;
+        private PlanetInfoDrawer drawer;
         private Font font;
         private MaterialPropertyBlock block;
 
@@ -203,11 +209,17 @@ namespace SolarSystemAR
                 else Orient(entry, camera);
             }
             // 多张剖面同时打开时，后排版的标签要避开前面的标签和所有剖开的星球。
+            // 底部资料抽屉：横跨屏幕时直接抬高安全区底边，否则当作障碍物避开。
+            if (drawer == null) drawer = GetComponent<PlanetInfoDrawer>();
+            var sheet = drawer != null ? drawer.ScreenRect : Rect.zero;
+            if (sheet.height > 0 && sheet.width > safe.width * .6f)
+                safe.yMin = Mathf.Min(safe.yMax, Mathf.Max(safe.yMin, sheet.yMax + 8f));
             foreach (var entry in open.Values)
             {
                 if (!entry.visible) continue;
                 obstacles.Clear();
                 obstacles.AddRange(exclusions);
+                if (sheet.height > 0) obstacles.Add(sheet);
                 foreach (var other in open.Values)
                     if (other.visible) obstacles.Add(other.planet);
                 LayoutLabels(entry, camera, entry.planet, safe);
@@ -239,19 +251,6 @@ namespace SolarSystemAR
                 if (w > 0 && h > 0) area += w * h;
             }
             return area;
-        }
-
-        /// 依次试右、左、下、上，取遮挡最少的一侧；当前一侧有少量优势，避免标签来回跳。
-        private Side ChooseSide(Open entry, Rect planet, Rect safe, float width, float height, float gutter)
-        {
-            Side best = entry.side;
-            float bestScore = Overlap(Column(entry.side, planet, safe, width, height, gutter), obstacles) - 1500f;
-            foreach (var side in Sides)
-            {
-                float score = Overlap(Column(side, planet, safe, width, height, gutter), obstacles);
-                if (score < bestScore) { best = side; bestScore = score; }
-            }
-            return best;
         }
 
         /// 让楔形切口对着镜头：模型自转照常进行，这里每帧覆盖剖开模型的世界朝向。
@@ -369,47 +368,93 @@ namespace SolarSystemAR
             }
         }
 
+        /// 某一侧的完整排版：各层编号圆点的屏幕位置和对应标签的位置，返回被遮挡的面积作为得分（越小越好）。
+        private float Plan(Open entry, Camera camera, Side side, Rect planet, Rect safe, float scale,
+            Vector2[] anchors, Rect[] rects)
+        {
+            int count = entry.labels.Count;
+            float width = LabelWidth * scale, height = LabelHeight * scale, pitch = (LabelHeight + LabelGap) * scale;
+            float column = count * pitch - LabelGap * scale;
+            var placed = Column(side, planet, safe, width, column, Gutter * scale);
+            bool beside = side == Side.Right || side == Side.Left;
+            float sign = side == Side.Left ? -1f : 1f;
+            var desired = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                var layer = entry.layers[i];
+                float angle = Mathf.Lerp(OuterAngle, InnerAngle, count > 1 ? i / (count - 1f) : 0f) * Mathf.Deg2Rad;
+                // 圆点放在这一层偏外的位置，最内层放在球心，相邻两层的点在屏幕上拉得更开。
+                float radius = i == count - 1 ? 0f : Mathf.Lerp(layer.inner, layer.outer, .65f);
+                var local = new Vector3(sign * Mathf.Cos(angle), Mathf.Sin(angle), 0) * radius;
+                var screen = camera.WorldToScreenPoint(entry.model.transform.TransformPoint(local));
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out anchors[i]);
+                // 标签在左右两侧时和自己的圆点对齐高度，引线几乎水平、互不交叉。
+                desired[i] = beside ? anchors[i].y : placed.yMax - height * .5f - i * pitch;
+            }
+            var centers = PlanetPanelLayout.SpreadColumn(desired, pitch, safe.yMin, safe.yMax);
+            float score = beside ? 0f : SidePenalty;
+            for (int i = 0; i < count; i++)
+            {
+                rects[i] = new Rect(placed.xMin, centers[i] - height * .5f, width, height);
+                score += Overlap(rects[i], obstacles);
+            }
+            return score;
+        }
+
         private void LayoutLabels(Open entry, Camera camera, Rect planet, Rect safe)
         {
             int count = entry.labels.Count;
             // 平板横屏时画布单位在屏幕上更小，标签整体放大，保证文字和点按区域够大。
             float scale = LabSkin.TouchScale(safe);
             float width = LabelWidth * scale, height = LabelHeight * scale, gap = LabelGap * scale;
-            float column = count * height + (count - 1) * gap;
-            entry.side = ChooseSide(entry, planet, safe, width, column, Gutter * scale);
-            var placed = Column(entry.side, planet, safe, width, column, Gutter * scale);
-            float x = placed.xMin, top = placed.yMax;
-            var direction = entry.side == Side.Left ? AnchorLeft : AnchorRight;
-            bool revealed = false;
+            var anchors = new Vector2[count];
+            var rects = new Rect[count];
+            // 依次试右、左、下、上，取遮挡最少的一侧；排在星球旁边优先，当前一侧有少量优势，避免标签来回跳。
+            float best = Plan(entry, camera, entry.side, planet, safe, scale, anchors, rects) - KeepSideBonus;
+            Side pick = entry.side;
+            foreach (var side in Sides)
+            {
+                if (side == entry.side) continue;
+                float score = Plan(entry, camera, side, planet, safe, scale, anchors, rects);
+                if (score < best) { best = score; pick = side; }
+            }
+            entry.side = pick;
+            Plan(entry, camera, pick, planet, safe, scale, anchors, rects);
 
+            float lowest = float.MaxValue, highest = float.MinValue;
+            bool revealed = false;
             for (int i = 0; i < count; i++)
             {
                 var label = entry.labels[i];
-                var layer = entry.layers[i];
                 label.holder.gameObject.SetActive(true);
                 label.leader.gameObject.SetActive(true);
                 // 切块离开后，标签由外到内依次出现；合上时按相反顺序淡出。
                 label.group.alpha = label.leaderGroup.alpha = CutawayTimeline.LabelAlpha(entry.clock, i);
                 label.group.blocksRaycasts = !entry.closing && label.group.alpha > .5f;
-                label.fill.color = entry.selected == i ? Selected : PanelFill;
+                bool chosen = entry.selected == i;
+                label.fill.color = chosen ? Selected : PanelFill;
 
-                var rect = new Rect(x, top - height - i * (height + gap), width, height);
+                var target = rects[i].center;
+                label.shown = label.shown.HasValue
+                    ? PlanetPanelLayout.Hold(label.shown.Value, target, HoldDistance * scale, ref label.moving,
+                        Time.unscaledDeltaTime)
+                    : target;
+                var rect = new Rect(label.shown.Value - new Vector2(width, height) * .5f, new Vector2(width, height));
                 label.root.anchoredPosition = rect.center;
                 label.root.sizeDelta = new Vector2(LabelWidth, LabelHeight);
                 label.root.localScale = Vector3.one * scale;
-                label.dot.localScale = Vector3.one * scale;
+                label.dot.localScale = Vector3.one * (chosen ? 1.25f : 1f) * scale;
+                lowest = Mathf.Min(lowest, rect.yMin);
+                highest = Mathf.Max(highest, rect.yMax);
                 if (label.group.alpha > 0f)
                 {
                     exclusions.Add(rect);
                     revealed = true;
                 }
 
-                float mid = (layer.inner + layer.outer) * .5f;
-                var world = entry.model.transform.TransformPoint(direction * mid);
-                var screen = camera.WorldToScreenPoint(world);
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out Vector2 anchor);
+                var anchor = anchors[i];
                 var end = new Vector2(anchor.x <= rect.center.x ? rect.xMin : rect.xMax, rect.center.y);
-                Line(label.line, anchor, end, 3f * scale);
+                Line(label.line, anchor, end, (chosen ? 5f : 3f) * scale);
                 label.dot.anchoredPosition = anchor;
             }
 
@@ -419,9 +464,9 @@ namespace SolarSystemAR
             entry.fact.text = entry.layers[entry.selected].fact;
             float boxHeight = entry.fact.preferredHeight + 24f;
             float scaledHeight = boxHeight * scale;
-            float bottom = top - column - gap;
-            float y = bottom - scaledHeight >= safe.yMin ? bottom - scaledHeight : top + gap;
-            var box = new Rect(x, y, width, scaledHeight);
+            float y = lowest - gap - scaledHeight >= safe.yMin ? lowest - gap - scaledHeight
+                : Mathf.Min(highest + gap, safe.yMax - scaledHeight);
+            var box = new Rect(rects[0].xMin, y, width, scaledHeight);
             entry.factBox.anchoredPosition = box.center;
             entry.factBox.sizeDelta = new Vector2(LabelWidth, boxHeight);
             entry.factBox.localScale = Vector3.one * scale;
@@ -442,6 +487,7 @@ namespace SolarSystemAR
             {
                 label.holder.gameObject.SetActive(active);
                 label.leader.gameObject.SetActive(active);
+                if (!active) { label.shown = null; label.moving = false; }
             }
             entry.factBox.gameObject.SetActive(active && entry.selected >= 0);
         }
@@ -498,29 +544,31 @@ namespace SolarSystemAR
 
         // ---------- 标签 UI ----------
 
+        /// 每层的代表色（切面上这一层中间的颜色），编号圆点、标签徽章和引线都用它，一眼对上号。
+        private static Color LayerTint(PlanetLayer layer) => Color.Lerp(layer.color, layer.deep, .5f);
+
+        private static Color Ink(Color background) =>
+            background.r * .299f + background.g * .587f + background.b * .114f > .55f
+                ? new Color(.04f, .06f, .1f) : Color.white;
+
         private Label BuildLabel(Open entry, int index)
         {
             var layer = entry.layers[index];
+            var tint = LayerTint(layer);
+            string number = (index + 1).ToString();
             var label = new Label();
-            // 每层一个容器：引线、端点和标签一起淡入淡出，引线画在标签下面。
-            // 引线放在所有标签下面的独立图层：标签排在星球下方时，长引线从其他标签背后穿过，不会压住文字。
+            // 引线和编号圆点放在所有标签下面的独立图层：标签排在星球下方时，长引线从其他标签背后穿过，不会压住文字。
             label.leader = NewRect("Leader_" + layer.name, lineLayer);
             label.leaderGroup = label.leader.gameObject.AddComponent<CanvasGroup>();
             label.leaderGroup.blocksRaycasts = false;
             label.holder = NewRect("Layer_" + layer.name, canvasRect);
             label.group = label.holder.gameObject.AddComponent<CanvasGroup>();
             label.line = NewRect("Line", label.leader);
-            var lineImage = label.line.gameObject.AddComponent<Image>();
-            lineImage.color = Accent;
-            lineImage.raycastTarget = false;
-            label.dot = NewRect("Dot", label.leader);
-            label.dot.sizeDelta = new Vector2(12, 12);
-            var dotImage = label.dot.gameObject.AddComponent<Image>();
-            dotImage.sprite = LabSkin.Solid;
-            dotImage.type = Image.Type.Sliced;
-            dotImage.pixelsPerUnitMultiplier = 4f;
-            dotImage.color = Color.white;
-            dotImage.raycastTarget = false;
+            label.lineImage = label.line.gameObject.AddComponent<Image>();
+            label.lineImage.color = Color.Lerp(tint, Color.white, .25f);
+            label.lineImage.raycastTarget = false;
+            // 切面上的编号圆点：白色外圈保证它在同色的那一层上也看得清。
+            label.dot = Badge("Marker", label.leader, number, tint, MarkerSize, 18);
 
             label.root = NewRect("Label", label.holder);
             label.fill = label.root.gameObject.AddComponent<Image>();
@@ -528,17 +576,19 @@ namespace SolarSystemAR
             label.fill.type = Image.Type.Sliced;
             label.fill.pixelsPerUnitMultiplier = 1.6f;
             label.fill.color = PanelFill;
-            var swatch = NewRect("Swatch", label.root);
-            swatch.anchorMin = new Vector2(0, .5f);
-            swatch.anchorMax = new Vector2(0, .5f);
-            swatch.sizeDelta = new Vector2(18, 18);
-            swatch.anchoredPosition = new Vector2(22, 0);
-            var swatchImage = swatch.gameObject.AddComponent<Image>();
-            swatchImage.sprite = LabSkin.Solid;
-            swatchImage.type = Image.Type.Sliced;
-            swatchImage.pixelsPerUnitMultiplier = 3f;
-            swatchImage.color = Color.Lerp(layer.color, layer.deep, .5f);
-            swatchImage.raycastTarget = false;
+            // 左侧色条 + 编号徽章，与切面上的圆点同色同号。
+            var stripe = NewRect("Stripe", label.root);
+            stripe.anchorMin = Vector2.zero;
+            stripe.anchorMax = new Vector2(0, 1);
+            stripe.pivot = new Vector2(0, .5f);
+            stripe.offsetMin = new Vector2(0, 6);
+            stripe.offsetMax = new Vector2(6, -6);
+            var stripeImage = stripe.gameObject.AddComponent<Image>();
+            stripeImage.color = tint;
+            stripeImage.raycastTarget = false;
+            var badge = Badge("Number", label.root, number, tint, 36, 20);
+            badge.anchorMin = badge.anchorMax = new Vector2(0, .5f);
+            badge.anchoredPosition = new Vector2(32, 0);
 
             label.title = NewText("Name", label.root, layer.name, 26, Color.white);
             label.title.fontStyle = FontStyle.Bold;
@@ -546,9 +596,9 @@ namespace SolarSystemAR
             label.title.resizeTextForBestFit = true;
             label.title.resizeTextMinSize = 18;
             label.title.resizeTextMaxSize = 26;
-            Region(label.title.rectTransform, 40, 6, 10, 30);
+            Region(label.title.rectTransform, 60, 6, 10, 30);
             label.size = NewText("Size", label.root, layer.size, 19, Accent);
-            Region(label.size.rectTransform, 40, 34, 10, 24);
+            Region(label.size.rectTransform, 60, 34, 10, 24);
 
             var button = label.root.gameObject.AddComponent<Button>();
             button.targetGraphic = label.fill;
@@ -557,6 +607,36 @@ namespace SolarSystemAR
             label.holder.gameObject.SetActive(false);
             label.leader.gameObject.SetActive(false);
             return label;
+        }
+
+        /// 带白边的彩色编号圆。
+        private RectTransform Badge(string name, Transform parent, string number, Color color, float size, int fontSize)
+        {
+            var rim = NewRect(name, parent);
+            rim.sizeDelta = new Vector2(size, size);
+            var rimImage = rim.gameObject.AddComponent<Image>();
+            rimImage.sprite = LabSkin.Circle;
+            rimImage.color = Color.white;
+            rimImage.raycastTarget = false;
+            var fill = NewRect("Fill", rim);
+            fill.anchorMin = Vector2.zero;
+            fill.anchorMax = Vector2.one;
+            fill.offsetMin = new Vector2(3, 3);
+            fill.offsetMax = new Vector2(-3, -3);
+            var fillImage = fill.gameObject.AddComponent<Image>();
+            fillImage.sprite = LabSkin.Circle;
+            fillImage.color = color;
+            fillImage.raycastTarget = false;
+            var text = NewText("Digit", fill, number, fontSize, Ink(color));
+            text.fontStyle = FontStyle.Bold;
+            text.alignment = TextAnchor.MiddleCenter;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+            var digit = text.rectTransform;
+            digit.anchorMin = Vector2.zero;
+            digit.anchorMax = Vector2.one;
+            digit.offsetMin = digit.offsetMax = Vector2.zero;
+            return rim;
         }
 
         private void BuildFactBox(Open entry)

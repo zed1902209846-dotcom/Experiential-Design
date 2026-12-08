@@ -95,6 +95,19 @@ The Sun and Earth information panels have a **SEE INSIDE** button. The planet tu
 
 Layer boundaries use real proportions from `PlanetLayers`. The crust and photosphere are thinner than 1% of the radius in reality, so they are drawn thicker and their labels say so. The cutaway shells come from the asset pack's `EarthNucleus` and `SunNucleus` prefabs, registered in `Assets/Resources/Cutaway/PlanetCutaways.asset`. `PlanetCutaway` paints the cut-face texture at runtime and places the labels so they avoid other cutaways and planets.
 
+Each layer has a numbered marker on the cut face. Its label carries the same number and colour, and its leader line uses that colour too, so visitors can match a label to its layer at a glance. Labels sit beside the planet when there is room, each at the height of its own marker, so the leader lines run almost level and never cross. If there is no room beside the planet, the labels stack above or below it.
+
+### Planet cards drawer
+
+Tapping a planet opens a drawer fixed to the bottom of the screen; on landscape tablets it sits in the bottom-right corner. Because it does not follow the planet, it never shakes with tracking noise and never covers the planet. The planet's name label turns cyan, so visitors can see which planet the drawer describes.
+
+- **Collapsed:** the name, the tagline and three big numbers from `PlanetHighlights`, for example "1,300 Earths could fit inside" for Jupiter. The Sun and Earth also show the **SEE INSIDE** button.
+- **Expanded:** swipe up, or tap the card, to read About, What makes it special, Key facts, Could anything live there? and Did you know? Scroll up and down to read.
+- **More than one planet:** each planet on the table gets its own card, in the same left-to-right order as on the table. The current card sits in the middle. The cards on either side show a strip with their planet's name and an arrow, so visitors can tell there is more to swipe. Swipe left or right to switch planets. The switch springs into place with a slight bounce. The first time the drawer opens with several cards, the row nudges sideways once as a hint. Taking a planet's card off the table removes its card from the drawer, and the drawer moves to the next one.
+- **Planet lab:** while the drawer is open, the planet lab shrinks into a **PLANET LAB** button next to the EXPLORE | QUIZ switch. Tapping it closes the drawer and brings the lab back.
+
+To compare it with the earlier floating panel beside each planet, turn off `useDrawer` on `PlanetAnnotations`. The floating panel stays where it is as long as that spot still works, and glides to a new one only when needed (`PlanetPanelLayout.Steady`). Cutaway labels ignore movements smaller than 14 canvas units (`PlanetPanelLayout.Hold`).
+
 ### Tablets
 
 On landscape screens (width at least 1.12 × height), the scan screen draws its overlay UI 1.45 times larger: the top bar, the EXPLORE | QUIZ switch, the quiz panel, the information panels and the cutaway labels. This keeps text and touch targets close to their phone size on a tablet. The switch sits under the BACK button, not beside the title, so it does not overlap the title on narrow phones. `LabSkin.TouchScale` holds the shared rule.

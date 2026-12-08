@@ -89,6 +89,12 @@ namespace SolarSystemAR
         public string FirstPlanetId => first != null ? first.info.id : null;
         public string SecondPlanetId => second != null ? second.info.id : null;
 
+        /// 资料抽屉打开时实验室收成左上角的小按钮，点它就关掉抽屉、把实验室放回来。
+        public bool Minimized { get; set; }
+        public event System.Action RestoreRequested;
+        private Card restore;
+        private SunQuizMode quiz;
+
         private void Awake()
         {
             figureMaterial = Resources.Load<Material>("UI/GravityStickFigure");
@@ -262,8 +268,10 @@ namespace SolarSystemAR
         {
             exclusions.Clear();
             Rect safe = SafeRect();
-            bool visible = PairReady() && safe.width > 0 && safe.height > 0;
+            bool ready = PairReady() && safe.width > 0 && safe.height > 0;
+            bool visible = ready && !Minimized;
             dock.gameObject.SetActive(visible);
+            LayoutRestore(safe, ready && Minimized);
             if (!visible)
             {
                 figureA?.Hide();
@@ -693,8 +701,31 @@ namespace SolarSystemAR
             endExperience = exit.button;
             endLabel = exit.label;
 
+            restore = NewCard("RestoreLab", canvasRect, "PLANET LAB  ▸", 26, Cyan, 1.4f,
+                () => RestoreRequested?.Invoke());
+            restore.ring.enabled = true;
+            restore.button.gameObject.SetActive(false);
+
             RefreshControls();
             dock.gameObject.SetActive(false);
+        }
+
+        private void LayoutRestore(Rect safe, bool show)
+        {
+            restore.button.gameObject.SetActive(show);
+            if (!show) return;
+            if (quiz == null) quiz = GetComponent<SunQuizMode>();
+            float scale = LabSkin.TouchScale(safe);
+            var rect = (RectTransform)restore.button.transform;
+            rect.anchorMin = rect.anchorMax = new Vector2(.5f, .5f);
+            rect.pivot = new Vector2(0, .5f);
+            rect.sizeDelta = new Vector2(250, 64);
+            rect.localScale = Vector3.one * scale;
+            // 和 EXPLORE | QUIZ 切换按钮同一行，放在左边。
+            var toggle = quiz != null ? quiz.ToggleRect : Rect.zero;
+            float y = toggle.height > 0 ? toggle.center.y : safe.yMax - 140f;
+            rect.anchoredPosition = new Vector2(safe.xMin, y);
+            exclusions.Add(new Rect(safe.xMin, y - 32 * scale, 250 * scale, 64 * scale));
         }
 
         private void ClearFigures()

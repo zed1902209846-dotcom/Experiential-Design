@@ -27,6 +27,12 @@ namespace SolarSystemAR
             public Vector2? labelOffset;
             // 实际显示的位置：平滑追向布局结果；null 表示刚出现，直接就位。
             public Vector2? labelShown;
+            // 资料面板实际显示的位置：仍然合适就不动，避免跟着追踪抖动。
+            public Rect? panelShown;
+            public bool panelMoving;
+            // 抽屉卡牌排序用：画面上的水平位置和上一次的名次。
+            public float deckX;
+            public int deckRank = int.MaxValue;
         }
 
         private class Profile
@@ -50,6 +56,11 @@ namespace SolarSystemAR
         private GravityJumpComparison gravityLab;
         private SunQuizMode quiz;
         private PlanetCutaway cutaway;
+        // 资料展示方式：底部抽屉（默认）；关掉则回到星球旁边的浮动面板，方便对比。
+        [SerializeField] private bool useDrawer = true;
+        private PlanetInfoDrawer drawer;
+        private readonly Color selectedLabel = new Color(0.32f, 0.88f, 0.96f, 0.96f);
+        private readonly Color normalLabel = new Color(0.02f, 0.055f, 0.09f, 0.92f);
         private readonly Color accent = new Color(0.32f, 0.88f, 0.96f);
         private RectTransform canvasRect;
         private Font font;
@@ -90,6 +101,13 @@ namespace SolarSystemAR
             scanUI = FindFirstObjectByType<ARScanUIController>();
             cutaway = GetComponent<PlanetCutaway>();
             if (cutaway == null) cutaway = gameObject.AddComponent<PlanetCutaway>();
+            if (useDrawer)
+            {
+                drawer = GetComponent<PlanetInfoDrawer>();
+                if (drawer == null) drawer = gameObject.AddComponent<PlanetInfoDrawer>();
+                drawer.CloseRequested += CloseDrawer;
+                drawer.CurrentChanged += OnDrawerChanged;
+            }
             var root = new GameObject("PlanetAnnotations", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasRect = root.GetComponent<RectTransform>();
             var canvas = root.GetComponent<Canvas>();
@@ -166,12 +184,64 @@ namespace SolarSystemAR
             annotation.labelOffset = null;
             annotation.labelShown = null;
             annotation.label.gameObject.SetActive(false);
+            if (drawer != null)
+            {
+                // 卡片拿走：剖面复原；抽屉里那张卡牌在下一次同步时移除，抽屉换到相邻的星球。
+                cutaway.Close(content);
+                SetOpen(annotation, false);
+                return;
+            }
             Close(content);
+        }
+
+        /// 抽屉模式：openAnnotations 只放抽屉当前那颗星球。
+        private void SetOpen(Annotation annotation, bool open)
+        {
+            annotation.open = open;
+            if (!open)
+            {
+                annotation.reportedOpen = false;
+                openAnnotations.Remove(annotation);
+                if (lastOpened == annotation) lastOpened = null;
+                return;
+            }
+            foreach (var other in openAnnotations)
+                if (other != annotation) { other.open = false; other.reportedOpen = false; }
+            openAnnotations.Clear();
+            openAnnotations.Add(annotation);
+            lastOpened = annotation;
+            if (!annotation.reportedOpen)
+            {
+                annotation.reportedOpen = true;
+                ProfileOpened?.Invoke(annotation.info);
+            }
+        }
+
+        private void OnDrawerChanged(ScanPlanetContent content)
+        {
+            if (content != null && annotations.TryGetValue(content, out var annotation)) SetOpen(annotation, true);
+        }
+
+        /// 关掉整个抽屉：所有剖面一起复原（它们的按钮都在抽屉里）。
+        private void CloseDrawer()
+        {
+            foreach (var annotation in annotations.Values)
+            {
+                cutaway.Close(annotation.content);
+                SetOpen(annotation, false);
+            }
+            drawer.Hide();
         }
 
         public void Show(ScanPlanetContent content)
         {
             if (!annotations.TryGetValue(content, out var annotation) || !annotation.tracked) return;
+            if (drawer != null)
+            {
+                drawer.Show(annotation.info, content);
+                SetOpen(annotation, true);
+                return;
+            }
             if (annotation.profile == null) annotation.profile = BuildPanel(annotation);
             lastOpened = annotation;
             if (!annotation.open)
@@ -190,8 +260,13 @@ namespace SolarSystemAR
             annotation.open = false;
             annotation.reportedOpen = false;
             openAnnotations.Remove(annotation);
+            if (drawer != null && drawer.Current == content)
+            {
+                CloseDrawer();
+                return;
+            }
             cutaway.Close(content);
-            if (annotation.profile != null) annotation.profile.panel.gameObject.SetActive(false);
+            if (annotation.profile != null) HideProfile(annotation);
             if (lastOpened == annotation)
                 lastOpened = openAnnotations.Count > 0 ? openAnnotations[openAnnotations.Count - 1] : null;
         }
@@ -206,7 +281,8 @@ namespace SolarSystemAR
             var camera = Camera.main;
             if (camera == null || canvasRect == null)
             {
-                foreach (var annotation in openAnnotations) annotation.profile.panel.gameObject.SetActive(false);
+                foreach (var annotation in openAnnotations)
+                    if (annotation.profile != null) HideProfile(annotation);
                 return;
             }
             if (camera.GetComponent<PhysicsRaycaster>() == null)
@@ -227,6 +303,11 @@ namespace SolarSystemAR
             if (quiz == null) quiz = GetComponent<SunQuizMode>();
             if (quiz != null) layoutObstacles.AddRange(quiz.ScreenExclusions);
             layoutObstacles.AddRange(cutaway.ScreenExclusions);
+            if (drawer != null)
+            {
+                SyncDeck();
+                if (drawer.ScreenRect.height > 0) layoutObstacles.Add(drawer.ScreenRect);
+            }
 
             // 横屏平板上资料面板整体放大（文字、按钮一起），而不是只把面板拉大、字还是手机大小。
             float uiScale = LabSkin.TouchScale(safe);
@@ -235,15 +316,25 @@ namespace SolarSystemAR
             for (int i = openAnnotations.Count - 1; i >= 0; i--)
             {
                 var annotation = openAnnotations[i];
+                if (drawer != null) break;   // 抽屉固定在屏幕底部，不需要在星球旁边找位置
                 var profile = annotation.profile;
                 if (!annotation.visible
                     || !PlanetPanelLayout.PlaceProfileToLeft(safe, annotation.screenBounds, layoutObstacles,
-                        labelRects, preferred, out Rect rect)
-                    || !PositionProfile(profile, annotation.content.AnchorWorldPosition, camera, rect, uiScale))
+                        labelRects, preferred, out Rect rect))
                 {
-                    profile.panel.gameObject.SetActive(false);
+                    HideProfile(annotation);
                     continue;
                 }
+                rect = annotation.panelShown.HasValue
+                    ? PlanetPanelLayout.Steady(annotation.panelShown.Value, rect, safe, annotation.screenBounds,
+                        layoutObstacles, labelRects, ref annotation.panelMoving, Time.unscaledDeltaTime)
+                    : rect;
+                if (!PositionProfile(profile, annotation.content.AnchorWorldPosition, camera, rect, uiScale))
+                {
+                    HideProfile(annotation);
+                    continue;
+                }
+                annotation.panelShown = rect;
                 annotation.panelVisible = true;
                 labelRects.Add(rect);
                 if (!annotation.reportedOpen)
@@ -265,6 +356,10 @@ namespace SolarSystemAR
                 bool placed = PlanetPanelLayout.PlaceLabel(safe, annotation.screenBounds, layoutObstacles, labelRects,
                     annotation.labelOffset, out labelRect);
                 annotation.label.gameObject.SetActive(placed);
+                // 抽屉正在介绍的星球，名称标签高亮，和抽屉对上号。
+                bool selected = drawer != null && drawer.Current == annotation.content;
+                annotation.label.GetComponent<Image>().color = selected ? selectedLabel : normalLabel;
+                annotation.label.GetComponentInChildren<Text>().color = selected ? new Color(0.03f, 0.07f, 0.11f) : Color.white;
                 if (!placed) { annotation.labelShown = null; continue; }
                 annotation.labelShown = annotation.labelShown.HasValue
                     ? PlanetPanelLayout.Follow(annotation.labelShown.Value, labelRect.center, Time.unscaledDeltaTime)
@@ -274,6 +369,50 @@ namespace SolarSystemAR
                 annotation.labelOffset = labelRect.center - annotation.screenBounds.center;
                 labelRects.Add(labelRect);
             }
+        }
+
+        private readonly List<Annotation> deckOrder = new List<Annotation>();
+        private readonly List<PlanetData.Info> deckInfos = new List<PlanetData.Info>();
+        private readonly List<ScanPlanetContent> deckContents = new List<ScanPlanetContent>();
+
+        /// 卡牌顺序和星球在画面上从左到右一致；暂时出了画面的星球沿用上次的位置。
+        private void SyncDeck()
+        {
+            deckOrder.Clear();
+            foreach (var annotation in annotations.Values)
+            {
+                if (!annotation.tracked || annotation.content == null) continue;
+                if (annotation.visible) annotation.deckX = annotation.screenBounds.center.x;
+                deckOrder.Add(annotation);
+            }
+            // 从上一次的顺序出发，只有明显超过（40 单位以上）才换位，两张卡并排抖动时卡牌不会来回跳。
+            deckOrder.Sort((a, b) => a.deckRank != b.deckRank ? a.deckRank.CompareTo(b.deckRank) : a.deckX.CompareTo(b.deckX));
+            for (bool swapped = true; swapped;)
+            {
+                swapped = false;
+                for (int i = 1; i < deckOrder.Count; i++)
+                {
+                    if (deckOrder[i - 1].deckX <= deckOrder[i].deckX + 40f) continue;
+                    (deckOrder[i - 1], deckOrder[i]) = (deckOrder[i], deckOrder[i - 1]);
+                    swapped = true;
+                }
+            }
+            deckInfos.Clear();
+            deckContents.Clear();
+            for (int i = 0; i < deckOrder.Count; i++)
+            {
+                deckOrder[i].deckRank = i;
+                deckInfos.Add(deckOrder[i].info);
+                deckContents.Add(deckOrder[i].content);
+            }
+            drawer.Sync(deckInfos, deckContents);
+        }
+
+        private static void HideProfile(Annotation annotation)
+        {
+            if (annotation.profile != null) annotation.profile.panel.gameObject.SetActive(false);
+            annotation.panelShown = null;
+            annotation.panelMoving = false;
         }
 
         private void ApplyProfileLayout(Profile profile, float height)
