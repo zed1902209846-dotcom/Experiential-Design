@@ -9,6 +9,7 @@ namespace SolarSystemAR
         [SerializeField] private ARScanUIController scanUI;
         private PlanetAnnotations annotations;
         private GravityJumpComparison gravityLab;
+        private SunQuizMode quiz;
         private ARSceneLighting lighting;
         private readonly Dictionary<string, ScanPlanetContent> trackedContents = new Dictionary<string, ScanPlanetContent>();
         private int previousSleepTimeout;
@@ -25,6 +26,9 @@ namespace SolarSystemAR
             if (annotations == null) annotations = gameObject.AddComponent<PlanetAnnotations>();
             gravityLab = GetComponent<GravityJumpComparison>();
             if (gravityLab == null) gravityLab = gameObject.AddComponent<GravityJumpComparison>();
+            quiz = GetComponent<SunQuizMode>();
+            if (quiz == null) quiz = gameObject.AddComponent<SunQuizMode>();
+            quiz.ModeChanged += OnQuizModeChanged;
             museumScan = gameObject.scene.name == SceneNavigator.Scan;
             if (scanUI == null) return;
             if (museumScan)
@@ -57,7 +61,7 @@ namespace SolarSystemAR
             trackedContents[info.id] = content;
             content.Show();
             if (content.Model != null) annotations.Track(content, info);
-            gravityLab.Sync(trackedContents);
+            SyncActivities();
             SyncSunlight();
             if (scanUI == null) return;
             if (museumScan) scanUI.OnMuseumCardFound(CardName(info), gravityLab.FirstPlanetId, gravityLab.SecondPlanetId != null);
@@ -73,7 +77,7 @@ namespace SolarSystemAR
             bool interrupted = gravityLab.IsJumping && (info.id == gravityLab.FirstPlanetId || info.id == gravityLab.SecondPlanetId);
             HideContent(activeContent);
             trackedContents.Remove(info.id);
-            gravityLab.Sync(trackedContents);
+            SyncActivities();
             SyncSunlight();
             if (scanUI == null) return;
             if (museumScan) scanUI.OnMuseumCardLost(CardName(info), trackedContents.Count > 0, hadPair,
@@ -86,11 +90,34 @@ namespace SolarSystemAR
         {
             foreach (var content in trackedContents.Values) HideContent(content);
             trackedContents.Clear();
-            gravityLab.Sync(trackedContents);
+            SyncActivities();
             SyncSunlight();
             if (scanUI == null) return;
             if (museumScan) scanUI.BeginMuseumGuide();
             else scanUI.ShowScanGuide();
+        }
+
+        /// 谜题模式和行星实验室互斥：谜题期间实验室收起，学生不会被两套问题同时打扰。
+        private void SyncActivities()
+        {
+            if (gravityLab.enabled) gravityLab.Sync(trackedContents);
+            quiz.Sync(trackedContents);
+        }
+
+        private void OnQuizModeChanged(bool quizOn)
+        {
+            if (quizOn)
+            {
+                // 先用空集合清掉实验室的火柴人、演示效果和面板，再停用它。
+                gravityLab.Sync(new Dictionary<string, ScanPlanetContent>());
+                gravityLab.enabled = false;
+            }
+            else
+            {
+                gravityLab.enabled = true;
+                gravityLab.Sync(trackedContents);
+            }
+            if (scanUI != null) scanUI.SetQuizMode(quizOn);
         }
 
         private void OnProfileOpened(PlanetData.Info info)
@@ -117,6 +144,7 @@ namespace SolarSystemAR
 
         private void OnDestroy()
         {
+            if (quiz != null) quiz.ModeChanged -= OnQuizModeChanged;
             if (annotations != null && museumScan)
             {
                 annotations.ProfileOpened -= OnProfileOpened;

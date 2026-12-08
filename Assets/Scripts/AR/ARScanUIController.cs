@@ -33,6 +33,10 @@ namespace SolarSystemAR
         private string lastCardName;
         private Button skipGuide;
         private GestureTutorialPreview gesturePreview;
+        private readonly System.Collections.Generic.List<RectTransform> tabletScaled =
+            new System.Collections.Generic.List<RectTransform>();
+        private readonly System.Collections.Generic.List<float> tabletBaseX = new System.Collections.Generic.List<float>();
+        private float appliedTabletScale = -1f;
 
         public void BeginMuseumGuide()
         {
@@ -49,7 +53,8 @@ namespace SolarSystemAR
             statusText.fontSize = 38;
             statusText.rectTransform.sizeDelta = new Vector2(920f, 120f);
             var position = statusText.rectTransform.anchoredPosition;
-            statusText.rectTransform.anchoredPosition = new Vector2(position.x, 687f);
+            // 稍微下移，给顶栏下方的 EXPLORE | QUIZ 切换按钮留出一行。
+            statusText.rectTransform.anchoredPosition = new Vector2(position.x, 630f);
             var outline = statusText.GetComponent<Outline>();
             if (outline == null) outline = statusText.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(0.02f, 0.06f, 0.11f, 0.95f);
@@ -270,8 +275,38 @@ namespace SolarSystemAR
             if (statusText != null) statusText.text = message;
         }
 
+        /// 横屏平板上，场景自带的返回键、标题、状态提示和底部提示按同一倍数放大，
+        /// 与谜题面板、剖面标签保持一致。横屏画布更宽，水平偏移也按同一倍数拉开，放大后的返回键不会压到标题。
+        private void ApplyTabletScale()
+        {
+            float scale = Screen.width >= Screen.height * 1.12f ? 1.45f : 1f;
+            if (Mathf.Approximately(scale, appliedTabletScale)) return;
+            appliedTabletScale = scale;
+            if (tabletScaled.Count == 0)
+            {
+                if (statusText != null)
+                {
+                    tabletScaled.Add(statusText.rectTransform);
+                    var canvas = statusText.canvas != null ? statusText.canvas.rootCanvas.transform : null;
+                    if (canvas != null)
+                        foreach (var name in new[] { "BackButton", "Banner" })
+                            if (canvas.Find(name) is RectTransform rect) tabletScaled.Add(rect);
+                }
+                if (hintLabel != null) tabletScaled.Add(hintLabel.rectTransform);
+                foreach (var rect in tabletScaled) tabletBaseX.Add(rect.anchoredPosition.x);
+            }
+            for (int i = 0; i < tabletScaled.Count; i++)
+            {
+                var rect = tabletScaled[i];
+                if (rect == null) continue;
+                rect.localScale = Vector3.one * scale;
+                rect.anchoredPosition = new Vector2(tabletBaseX[i] * scale, rect.anchoredPosition.y);
+            }
+        }
+
         private void Update()
         {
+            ApplyTabletScale();
             if (firstScanStarted >= 0f) ShowFirstScanAdvice(Time.unscaledTime - firstScanStarted);
             if (feedbackUntil > 0f && Time.unscaledTime >= feedbackUntil) ShowStatus(afterFeedback);
             if (secondCardHintAt >= 0f && Time.unscaledTime >= secondCardHintAt)
@@ -286,6 +321,13 @@ namespace SolarSystemAR
             if (scanFrame != null) scanFrame.SetActive(false);
             if (hintLabel != null) hintLabel.text = sunlight ? sunHint : foundHint;
             ShowStatus("");
+        }
+
+        /// 谜题模式自带题目面板：收起顶部状态提示（连同手势教学）和底部手势提示。
+        public void SetQuizMode(bool on)
+        {
+            if (statusText != null) statusText.gameObject.SetActive(!on);
+            if (hintLabel != null) hintLabel.gameObject.SetActive(!on);
         }
 
         /// 太阳卡光源生效时，把底部提示换成玩法说明；失效后恢复常规手势提示。

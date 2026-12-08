@@ -13,6 +13,11 @@ namespace SolarSystemAR
         public static Sprite Solid { get { if (solid == null) solid = Build(false); return solid; } }
         public static Sprite Ring { get { if (ring == null) ring = Build(true); return ring; } }
 
+        /// 屏幕叠加 UI 的放大倍数（720×1280、Expand 画布）：横屏平板上一个画布单位在屏幕上更小，
+        /// 文字和按钮按 1.45 倍绘制，保持和手机竖屏差不多的实际大小。
+        public static float TouchScale(Rect safeCanvasRect) =>
+            safeCanvasRect.width >= safeCanvasRect.height * 1.12f ? 1.45f : 1f;
+
         private static Sprite Build(bool hollow)
         {
             var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false)

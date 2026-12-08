@@ -17,6 +17,8 @@ namespace SolarSystemAR
         private float localVisualRadius;
         private float localBodyRadius;
         public GameObject Model => instance;
+        /// 实例化出来的原始星球模型（Model 下的子物体）；剖面图会临时把它换成剖开模型。
+        public Transform Visual { get; private set; }
         public Vector3 AnchorWorldPosition => instance != null ? instance.transform.position : transform.position;
         // Use the non-rotating parent scale: lossyScale on a rotated child can vary under a
         // non-uniformly scaled target. These conservative spheres cover every visual orientation.
@@ -71,6 +73,7 @@ namespace SolarSystemAR
             instance = new GameObject(planetPrefab.name + " Presentation");
             instance.transform.SetParent(transform, false);
             var visual = Instantiate(planetPrefab, instance.transform);
+            Visual = visual.transform;
             visual.transform.localPosition = Vector3.zero;
             visual.transform.localRotation = Quaternion.identity;
             instance.transform.localPosition = Vector3.zero;

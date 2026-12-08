@@ -34,6 +34,9 @@ namespace SolarSystemAR
             public RectTransform panel, viewport, close, track;
             public Canvas canvas;
             public Text title, tagline, body;
+            public ScanPlanetContent owner;
+            public RectTransform inside;   // 太阳 / 地球的「SEE INSIDE」剖面按钮
+            public Text insideLabel;
             public ScrollRect scroll;
             public float lastBodyWidth = -1f;
             public bool resetScroll;
@@ -45,6 +48,8 @@ namespace SolarSystemAR
         private readonly List<Annotation> openAnnotations = new List<Annotation>();
         private readonly List<Rect> layoutObstacles = new List<Rect>();
         private GravityJumpComparison gravityLab;
+        private SunQuizMode quiz;
+        private PlanetCutaway cutaway;
         private readonly Color accent = new Color(0.32f, 0.88f, 0.96f);
         private RectTransform canvasRect;
         private Font font;
@@ -83,6 +88,8 @@ namespace SolarSystemAR
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             profileAtlas = Resources.Load<Texture2D>("UI/PlanetInfoPanels");
             scanUI = FindFirstObjectByType<ARScanUIController>();
+            cutaway = GetComponent<PlanetCutaway>();
+            if (cutaway == null) cutaway = gameObject.AddComponent<PlanetCutaway>();
             var root = new GameObject("PlanetAnnotations", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasRect = root.GetComponent<RectTransform>();
             var canvas = root.GetComponent<Canvas>();
@@ -183,6 +190,7 @@ namespace SolarSystemAR
             annotation.open = false;
             annotation.reportedOpen = false;
             openAnnotations.Remove(annotation);
+            cutaway.Close(content);
             if (annotation.profile != null) annotation.profile.panel.gameObject.SetActive(false);
             if (lastOpened == annotation)
                 lastOpened = openAnnotations.Count > 0 ? openAnnotations[openAnnotations.Count - 1] : null;
@@ -216,8 +224,13 @@ namespace SolarSystemAR
             }
             if (gravityLab == null) gravityLab = GetComponent<GravityJumpComparison>();
             if (gravityLab != null) layoutObstacles.AddRange(gravityLab.ScreenExclusions);
+            if (quiz == null) quiz = GetComponent<SunQuizMode>();
+            if (quiz != null) layoutObstacles.AddRange(quiz.ScreenExclusions);
+            layoutObstacles.AddRange(cutaway.ScreenExclusions);
 
-            var preferred = new Vector2(320f, openAnnotations.Count == 1 ? 400f : 340f);
+            // 横屏平板上资料面板整体放大（文字、按钮一起），而不是只把面板拉大、字还是手机大小。
+            float uiScale = LabSkin.TouchScale(safe);
+            var preferred = new Vector2(320f, openAnnotations.Count == 1 ? 400f : 340f) * uiScale;
             // Give the most recently tapped planet priority when left-side space is shared.
             for (int i = openAnnotations.Count - 1; i >= 0; i--)
             {
@@ -226,7 +239,7 @@ namespace SolarSystemAR
                 if (!annotation.visible
                     || !PlanetPanelLayout.PlaceProfileToLeft(safe, annotation.screenBounds, layoutObstacles,
                         labelRects, preferred, out Rect rect)
-                    || !PositionProfile(profile, annotation.content.AnchorWorldPosition, camera, rect))
+                    || !PositionProfile(profile, annotation.content.AnchorWorldPosition, camera, rect, uiScale))
                 {
                     profile.panel.gameObject.SetActive(false);
                     continue;
@@ -280,12 +293,22 @@ namespace SolarSystemAR
             }
             profile.tagline.gameObject.SetActive(header > 100);
             TopRect(profile.tagline.rectTransform, 18, 72, 28, 48);
-            Stretch(profile.viewport, 18, header, 28, 14);
-            profile.track.offsetMin = new Vector2(-14, 14);
+            float footer = 14;
+            if (profile.inside != null)
+            {
+                float buttonHeight = compact ? 52 : 64;
+                profile.inside.anchorMin = Vector2.zero;
+                profile.inside.anchorMax = new Vector2(1, 0);
+                profile.inside.offsetMin = new Vector2(18, 14);
+                profile.inside.offsetMax = new Vector2(-28, 14 + buttonHeight);
+                footer += buttonHeight + 10;
+            }
+            Stretch(profile.viewport, 18, header, 28, footer);
+            profile.track.offsetMin = new Vector2(-14, footer);
             profile.track.offsetMax = new Vector2(-8, -header);
         }
 
-        private bool PositionProfile(Profile profile, Vector3 planetPosition, Camera camera, Rect rect)
+        private bool PositionProfile(Profile profile, Vector3 planetPosition, Camera camera, Rect rect, float uiScale)
         {
             float depth = camera.WorldToScreenPoint(planetPosition).z;
             if (depth <= camera.nearClipPlane || depth >= camera.farClipPlane) return false;
@@ -299,10 +322,12 @@ namespace SolarSystemAR
             Vector3 edge = camera.ScreenToWorldPoint(new Vector3(right.x, right.y, depth));
             profile.canvas.worldCamera = camera;
             profile.panel.SetPositionAndRotation(position, camera.transform.rotation);
-            profile.panel.localScale = Vector3.one * (Vector3.Distance(position, edge) * 2f / rect.width);
-            profile.panel.sizeDelta = rect.size;
-            ApplyProfileLayout(profile, rect.height);
+            profile.panel.localScale = Vector3.one * (Vector3.Distance(position, edge) * 2f / rect.width * uiScale);
+            profile.panel.sizeDelta = rect.size / uiScale;
+            ApplyProfileLayout(profile, rect.height / uiScale);
             profile.panel.gameObject.SetActive(true);
+            if (profile.insideLabel != null)
+                profile.insideLabel.text = cutaway.IsOpen(profile.owner) ? "BACK TO SURFACE" : "SEE INSIDE";
             ResizeBody(profile);
             if (profile.resetScroll)
             {
@@ -414,6 +439,25 @@ namespace SolarSystemAR
             close.gameObject.AddComponent<Button>().onClick.AddListener(() => Close(annotation.content));
             var cross = NewText("Close", close, "×", 46, Color.white);
             Stretch(cross.rectTransform, 0, 0, 0, 0); cross.alignment = TextAnchor.MiddleCenter;
+
+            profile.owner = annotation.content;
+            if (cutaway.Supports(annotation.info.id))
+            {
+                profile.inside = NewRect("SeeInside", profile.panel);
+                var insideImage = profile.inside.gameObject.AddComponent<Image>();
+                insideImage.sprite = LabSkin.Solid;
+                insideImage.type = Image.Type.Sliced;
+                insideImage.pixelsPerUnitMultiplier = 1.4f;
+                insideImage.color = accent;
+                var insideButton = profile.inside.gameObject.AddComponent<Button>();
+                insideButton.targetGraphic = insideImage;
+                var info = annotation.info;
+                insideButton.onClick.AddListener(() => cutaway.Toggle(annotation.content, info.id));
+                profile.insideLabel = NewText("Label", profile.inside, "SEE INSIDE", 28, new Color(0.03f, 0.07f, 0.11f));
+                Stretch(profile.insideLabel.rectTransform, 0, 0, 0, 0);
+                profile.insideLabel.alignment = TextAnchor.MiddleCenter;
+                profile.insideLabel.fontStyle = FontStyle.Bold;
+            }
 
             profile.viewport = NewRect("Viewport", profile.panel);
             Stretch(profile.viewport, 22, 132, 32, 20);

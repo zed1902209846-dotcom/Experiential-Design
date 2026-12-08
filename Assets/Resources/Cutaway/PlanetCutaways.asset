@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 512d00bc9bf174dd6a3ec14741df9558, type: 3}
+  m_Name: PlanetCutaways
+  m_EditorClassIdentifier: SolarSystemAR::SolarSystemAR.PlanetCutawayLibrary
+  entries:
+  - id: earth
+    prefab: {fileID: 851405721631793613, guid: b54382f84f820fe4a92a60e4665b777d, type: 3}
+  - id: sun
+    prefab: {fileID: 3512807027988836635, guid: 8ba52d6317dea1747a4508135f3de2af, type: 3}
+  faceMaterial: {fileID: 2100000, guid: c82d8349431814db9ac90c6ef85f9924, type: 2}
