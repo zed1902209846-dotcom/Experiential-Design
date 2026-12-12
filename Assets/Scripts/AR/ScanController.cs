@@ -117,7 +117,7 @@ namespace SolarSystemAR
                 gravityLab.enabled = true;
                 gravityLab.Sync(trackedContents);
             }
-            if (scanUI != null) scanUI.SetQuizMode(quizOn);
+            if (scanUI != null) scanUI.SetQuizMode(quizOn, gravityLab.SecondPlanetId != null);
         }
 
         private void OnProfileOpened(PlanetData.Info info)

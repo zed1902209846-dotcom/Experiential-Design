@@ -121,7 +121,7 @@ Tap **QUIZ** in the top-right corner of the scanning screen to switch from free 
 3. Place one planet card next to the Sun. A large check or cross appears with a short explanation.
 4. A wrong answer gives a direction hint ("too close" or "too far"). After two wrong answers, the quiz reveals the correct planet.
 
-A round asks for the closest planet, the farthest planet, and then a random planet from 2nd to 7th. Only cards placed after a question appears count as answers. A card must stay in view for about 0.8 seconds before it is judged, so sweeping cards past the camera does not trigger an answer. Lift a card for more than about a second, then place it again to resubmit it. `SunQuiz` contains the question bank and rules, and `SunQuizMode` handles card detection and the on-screen panel.
+A round asks for the closest planet (Mercury), the second farthest (Uranus), and the third farthest (Saturn), in that order. Neptune shares the reverse of the Sun card, so it is never required as an answer. Only cards placed after a question appears count as answers. A card must stay in view for about 0.8 seconds before it is judged, so sweeping cards past the camera does not trigger an answer. Lift a card for more than about a second, then place it again to resubmit it. `SunQuiz` contains the question bank and rules, and `SunQuizMode` handles card detection and the on-screen panel.
 
 ### Physics model
 

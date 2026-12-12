@@ -1,0 +1,224 @@
+1
+00:00:00,400 --> 00:00:04,500
+Museum wall plaques give you numbers—
+you can read them, but you can't test them.
+
+2
+00:00:05,000 --> 00:00:08,800
+Most AR cards stop at showing a 3D model.
+AstroScape starts there.
+
+3
+00:00:12,000 --> 00:00:14,800
+Welcome to AstroScape.
+
+4
+00:00:15,400 --> 00:00:21,500
+AstroScape is a card-based AR learning app
+built in Unity 6 and Vuforia for an astronomy museum.
+
+5
+00:00:22,000 --> 00:00:25,600
+After our first review, our lecturer noted
+that a simple "scan and read" app
+
+6
+00:00:25,600 --> 00:00:28,400
+felt too generic.
+
+7
+00:00:28,900 --> 00:00:32,800
+That feedback sparked a complete rethink.
+We designed for families standing
+
+8
+00:00:32,800 --> 00:00:36,200
+at an exhibit table for five minutes—
+no sign-in, no deep menus,
+
+9
+00:00:36,200 --> 00:00:41,600
+just physical cards that drive shared
+Predict–Observe–Explain experiments.
+
+10
+00:00:42,200 --> 00:00:47,400
+Let's follow the visitor journey on real hardware
+with our printed 60 mm cards.
+
+11
+00:00:48,000 --> 00:00:53,500
+One tap on Start Scanning opens a single
+shared AR scene while keeping the screen awake.
+
+12
+00:00:54,000 --> 00:00:57,600
+Point at the Earth card,
+and the globe locks onto the table.
+
+13
+00:00:57,600 --> 00:01:01,600
+Visitors drag to spin it,
+or pinch with two fingers to resize it.
+
+14
+00:01:02,200 --> 00:01:05,800
+Tapping any planet opens our bottom
+Planet Card Drawer—
+
+15
+00:01:05,800 --> 00:01:09,600
+fixed to the screen so text never shakes
+or blocks the planets.
+
+16
+00:01:10,000 --> 00:01:13,600
+It surfaces three memorable
+Earth-relative highlights,
+
+17
+00:01:13,600 --> 00:01:17,600
+and visitors swipe left or right in the exact
+order of the cards on the table.
+
+18
+00:01:18,000 --> 00:01:21,800
+On Earth or the Sun, tapping See Inside
+peels away a quarter slice.
+
+19
+00:01:22,400 --> 00:01:26,400
+The interior uses real NASA and USGS ratios
+with numbered colour-matched labels—
+
+20
+00:01:26,400 --> 00:01:30,200
+and openly notes where ultra-thin layers
+like the crust are thickened
+
+21
+00:01:30,200 --> 00:01:33,400
+so visitors can see them clearly.
+
+22
+00:01:34,200 --> 00:01:37,800
+Now watch what happens when the Sun card
+enters the table.
+
+23
+00:01:38,600 --> 00:01:44,400
+Ambient light dims into space darkness,
+turning the Sun card into a live physical star.
+
+24
+00:01:44,800 --> 00:01:49,200
+Any planet card entering the frame immediately
+catches real-time directional sunlight
+
+25
+00:01:49,200 --> 00:01:55,400
+from the Sun card's position—creating live day
+and night as visitors move the cards by hand.
+
+26
+00:01:56,200 --> 00:02:02,200
+Placing two planet cards side by side opens
+the Planet Lab with four NASA-driven experiments.
+
+27
+00:02:02,600 --> 00:02:06,200
+In Jump, visitors first pick a guess—
+Earth, Mars, or a tie—
+
+28
+00:02:06,200 --> 00:02:09,400
+before both figures leap
+at the same launch speed.
+
+29
+00:02:10,000 --> 00:02:13,000
+Mars wins—soaring over twice as high—
+
+30
+00:02:13,000 --> 00:02:16,000
+and the panel explains how weaker gravity
+lifts you farther.
+
+31
+00:02:16,400 --> 00:02:20,000
+One tap switches to Day,
+where Venus spins backwards,
+
+32
+00:02:20,000 --> 00:02:23,800
+Year for live orbital races,
+or Size for true relative scale.
+
+33
+00:02:24,400 --> 00:02:29,600
+Visitors can also flip the top-right switch
+to Quiz right inside the scan screen.
+
+34
+00:02:30,000 --> 00:02:33,200
+With the Sun card anchored,
+a three-question challenge asks visitors
+
+35
+00:02:33,200 --> 00:02:35,800
+to answer by placing planet cards beside it.
+
+36
+00:02:36,200 --> 00:02:39,000
+Wrong guesses give "too close"
+or "too far" hints,
+
+37
+00:02:39,000 --> 00:02:42,000
+while a 0.8-second hold filter
+prevents accidental triggers.
+
+38
+00:02:42,600 --> 00:02:45,800
+Reaching this build took major design
+and engineering iterations.
+
+39
+00:02:46,200 --> 00:02:49,600
+We replaced jittery floating panels
+with the docked card drawer
+
+40
+00:02:49,600 --> 00:02:52,800
+and added 1.45x scaling
+for landscape tablets.
+
+41
+00:02:53,200 --> 00:02:57,200
+Technically, redesigned five-star cards with
+strict direct tracking removed ghost planets.
+
+42
+00:02:57,400 --> 00:03:00,800
+Per-planet URP lighting layers eliminated
+light bleed and baked shadows,
+
+43
+00:03:00,800 --> 00:03:04,800
+and consolidating 13 scenes into two—with 89
+automated tests—made hardware iteration reliable.
+
+44
+00:03:05,200 --> 00:03:09,600
+What worked best was keeping every interaction
+physical and guess-first.
+
+45
+00:03:10,000 --> 00:03:14,600
+AstroScape ships with mobile builds and printable
+cards ready for live museum play.
+
+46
+00:03:15,000 --> 00:03:19,800
+Scan, guess, watch, and discover.
+Thank you for watching!

@@ -309,6 +309,10 @@ namespace SolarSystemAR
                 if (drawer.ScreenRect.height > 0) layoutObstacles.Add(drawer.ScreenRect);
             }
 
+            if (scanUI != null)
+                scanUI.SetHintCovered((drawer != null && drawer.Showing)
+                    || (gravityLab != null && gravityLab.enabled && gravityLab.SecondPlanetId != null));
+
             // 横屏平板上资料面板整体放大（文字、按钮一起），而不是只把面板拉大、字还是手机大小。
             float uiScale = LabSkin.TouchScale(safe);
             var preferred = new Vector2(320f, openAnnotations.Count == 1 ? 400f : 340f) * uiScale;

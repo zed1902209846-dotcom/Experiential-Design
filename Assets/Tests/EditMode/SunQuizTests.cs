@@ -27,16 +27,17 @@ namespace SolarSystemAR.Tests
         }
 
         [Test]
-        public void NewGameHasThreeQuestionsWithAMiddleOrdinal()
+        public void NewGameUsesThreeDistinctAnswersPlayableWithSunFaceUp()
         {
-            for (int seed = 0; seed < 50; seed++)
-            {
-                var questions = SunQuiz.NewGame(new System.Random(seed));
-                Assert.AreEqual(SunQuiz.QuestionsPerGame, questions.Length);
-                Assert.AreEqual("mercury", questions[0].AnswerId);
-                Assert.AreEqual("neptune", questions[1].AnswerId);
-                Assert.That(questions[2].ordinal, Is.InRange(2, 7));
-            }
+            var questions = SunQuiz.NewGame();
+            Assert.AreEqual(3, questions.Length);
+            Assert.AreEqual("mercury", questions[0].AnswerId);
+            Assert.AreEqual("uranus", questions[1].AnswerId);
+            Assert.AreEqual("saturn", questions[2].AnswerId);
+            Assert.AreEqual("Which planet is 2nd FARTHEST from the Sun?", SunQuiz.Question(questions[1]));
+            Assert.AreEqual("Which planet is 3rd FARTHEST from the Sun?", SunQuiz.Question(questions[2]));
+            Assert.AreEqual(SunQuizVerdict.TooClose, SunQuiz.Judge(questions[1], "saturn"));
+            Assert.AreEqual(SunQuizVerdict.TooFar, SunQuiz.Judge(questions[2], "uranus"));
         }
 
         [Test]

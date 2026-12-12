@@ -34,7 +34,6 @@ namespace SolarSystemAR
         private static readonly Color SoftText = new Color(.72f, .83f, .9f);
 
         private readonly SunQuizGame game = new SunQuizGame();
-        private readonly System.Random random = new System.Random();
         private readonly HashSet<string> onTable = new HashSet<string>();
         private readonly Dictionary<string, float> seenSince = new Dictionary<string, float>();
         private readonly Dictionary<string, float> lostAt = new Dictionary<string, float>();
@@ -103,7 +102,7 @@ namespace SolarSystemAR
 
         private void StartGame()
         {
-            game.Start(SunQuiz.NewGame(random), sunOnTable);
+            game.Start(SunQuiz.NewGame(), sunOnTable);
             BeginQuestion();
         }
 
@@ -192,7 +191,7 @@ namespace SolarSystemAR
             float width = Mathf.Min((safe.width - 32f) / scale, 700f);
             panel.sizeDelta = new Vector2(width, panel.sizeDelta.y);
             panel.localScale = Vector3.one * scale;
-            panel.anchoredPosition = new Vector2(safe.center.x, safe.yMin);
+            panel.anchoredPosition = new Vector2(safe.center.x, safe.yMin + 12f);
             exclusions.Add(ScaledRect(panel, scale, .5f, 0f));
         }
 
@@ -278,7 +277,7 @@ namespace SolarSystemAR
             {
                 case SunQuizPhase.NeedSun:
                     verdict.text = "";
-                    body.text = "Place the SUN card on the table first.";
+                    body.text = "Place the card SUN side up and keep it in view.";
                     break;
                 case SunQuizPhase.Asking:
                     verdict.text = "";
@@ -306,7 +305,7 @@ namespace SolarSystemAR
                     body.text = "Play again, or switch back to EXPLORE to look around.";
                     break;
             }
-            verdict.gameObject.SetActive(verdict.text.Length > 0);
+            verdict.transform.parent.gameObject.SetActive(verdict.text.Length > 0);
 
             bool canAdvance = phase == SunQuizPhase.Correct || phase == SunQuizPhase.Revealed || finished;
             buttonRow.gameObject.SetActive(canAdvance);

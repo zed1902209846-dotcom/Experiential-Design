@@ -17,6 +17,7 @@ namespace SolarSystemAR
             ? hintLabel.rectTransform : null;
 
         private bool sunlight;
+        private bool quizActive;
         private const float FeedbackDuration = 3f;
         private float feedbackUntil;
 
@@ -61,6 +62,23 @@ namespace SolarSystemAR
             outline.effectDistance = new Vector2(2f, -2f);
             if (skipGuide == null) BuildGestureGuideUI();
 
+            // Keep the navigation legible over bright camera images.
+            var root = statusText.canvas.rootCanvas.transform;
+            var back = root.Find("BackButton")?.GetComponent<Image>();
+            if (back != null)
+            {
+                back.sprite = LabSkin.Solid;
+                back.type = Image.Type.Sliced;
+                back.color = new Color(.035f, .065f, .105f, .94f);
+            }
+            var title = root.Find("Banner")?.GetComponent<Text>();
+            if (title != null)
+            {
+                title.fontStyle = FontStyle.Bold;
+                var shadow = title.GetComponent<Outline>() ?? title.gameObject.AddComponent<Outline>();
+                shadow.effectColor = outline.effectColor;
+                shadow.effectDistance = outline.effectDistance;
+            }
             ShowFirstScanAdvice(0f);
         }
 
@@ -324,10 +342,25 @@ namespace SolarSystemAR
         }
 
         /// 谜题模式自带题目面板：收起顶部状态提示（连同手势教学）和底部手势提示。
-        public void SetQuizMode(bool on)
+        public void SetQuizMode(bool on, bool pairReady)
         {
+            if (!on && pairReady)
+            {
+                gestureStep = GestureStep.Finished;
+                SetGestureGuideVisible(false);
+                secondCardHintAt = -1f;
+                OnTrackingFound();
+            }
             if (statusText != null) statusText.gameObject.SetActive(!on);
-            if (hintLabel != null) hintLabel.gameObject.SetActive(!on);
+            quizActive = on;
+            SetHintCovered(pairReady);
+        }
+
+        public void SetHintCovered(bool covered)
+        {
+            bool visible = !quizActive && !covered;
+            if (hintLabel != null && hintLabel.gameObject.activeSelf != visible)
+                hintLabel.gameObject.SetActive(visible);
         }
 
         /// 太阳卡光源生效时，把底部提示换成玩法说明；失效后恢复常规手势提示。

@@ -28,14 +28,14 @@ namespace SolarSystemAR
         /// 1..8；不是八大行星（太阳、太阳系卡）时返回 0。
         public static int Position(string id) => Array.IndexOf(Order, id) + 1;
 
-        /// 一局三题，由易到难：最近、最远，再随机问第 2–7 颗。
-        public static SunQuizQuestion[] NewGame(Random random)
+        /// 太阳和海王星共用一张双面卡。保留八大行星数据，出题只用前七颗。
+        public static SunQuizQuestion[] NewGame()
         {
             return new[]
             {
                 new SunQuizQuestion { kind = SunQuizKind.Closest, ordinal = 1 },
-                new SunQuizQuestion { kind = SunQuizKind.Farthest, ordinal = Order.Length },
-                new SunQuizQuestion { kind = SunQuizKind.Ordinal, ordinal = random.Next(2, Order.Length) }
+                new SunQuizQuestion { kind = SunQuizKind.Farthest, ordinal = Position("uranus") },
+                new SunQuizQuestion { kind = SunQuizKind.Farthest, ordinal = Position("saturn") }
             };
         }
 
@@ -52,7 +52,10 @@ namespace SolarSystemAR
             switch (question.kind)
             {
                 case SunQuizKind.Closest: return "Which planet is CLOSEST to the Sun?";
-                case SunQuizKind.Farthest: return "Which planet is FARTHEST from the Sun?";
+                case SunQuizKind.Farthest:
+                    int rank = Order.Length - question.ordinal + 1;
+                    return rank == 1 ? "Which planet is FARTHEST from the Sun?"
+                        : $"Which planet is {OrdinalWord(rank)} FARTHEST from the Sun?";
                 default: return $"Which planet is {OrdinalWord(question.ordinal)} from the Sun?";
             }
         }
