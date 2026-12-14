@@ -20,7 +20,7 @@ namespace SolarSystemAR
         [SerializeField] private Color nightAmbientColor = new Color(0.07f, 0.075f, 0.1f);
         [SerializeField, Min(0.01f)] private float blendSeconds = 0.4f;
 
-        private ScanPlanetContent sun;
+        private ScanPlanetContent sun, earth;
         private readonly Dictionary<ScanPlanetContent, bool> lit = new Dictionary<ScanPlanetContent, bool>(); // 值：是否正面补光
         private readonly Dictionary<ScanPlanetContent, Light> lamps = new Dictionary<ScanPlanetContent, Light>();
         private readonly List<ScanPlanetContent> stale = new List<ScanPlanetContent>();
@@ -41,6 +41,16 @@ namespace SolarSystemAR
         public void Sync(IReadOnlyDictionary<string, ScanPlanetContent> tracked)
         {
             sun = null;
+            // Earth has a rotating black mask baked into its albedo. More ambient light
+            // cannot restore those texels. Let the key light or the Sun card shade it.
+            tracked.TryGetValue("earth", out var nextEarth);
+            if (nextEarth != earth)
+            {
+                earth = nextEarth;
+                if (earth != null && earth.Visual != null)
+                    foreach (var renderer in earth.Visual.GetComponentsInChildren<Renderer>(true))
+                        RemoveNightMask(renderer);
+            }
             lit.Clear();
             bool anyPlanet = false;
             foreach (var pair in tracked)
@@ -183,16 +193,21 @@ namespace SolarSystemAR
             // URP 读的是它自己的灯光数据，直接改 Light.renderingLayerMask 不生效。
             lamp.GetUniversalAdditionalLightData().renderingLayers = (RenderingLayerMask)(1u << layer);
             if (layer != 0) layers[content] = layer;
-            if (block == null) block = new MaterialPropertyBlock();
             foreach (var renderer in content.Model.GetComponentsInChildren<Renderer>(true))
             {
                 renderer.renderingLayerMask |= 1u << layer;
-                var material = renderer.sharedMaterial;
-                if (!hideBakedNight || material == null || !material.HasProperty(BakedNightTexture)) continue;
-                renderer.GetPropertyBlock(block);
-                block.SetTexture(BakedNightTexture, Texture2D.whiteTexture);
-                renderer.SetPropertyBlock(block);
+                if (hideBakedNight) RemoveNightMask(renderer);
             }
+        }
+
+        private void RemoveNightMask(Renderer renderer)
+        {
+            var material = renderer.sharedMaterial;
+            if (material == null || !material.HasProperty(BakedNightTexture)) return;
+            if (block == null) block = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(block);
+            block.SetTexture(BakedNightTexture, Texture2D.whiteTexture);
+            renderer.SetPropertyBlock(block);
         }
 
         private void ReleaseRenderers(ScanPlanetContent content)
@@ -204,7 +219,7 @@ namespace SolarSystemAR
             {
                 if (claimed) renderer.renderingLayerMask &= ~(1u << layer);
                 var material = renderer.sharedMaterial;
-                if (material != null && material.HasProperty(BakedNightTexture)) renderer.SetPropertyBlock(null);
+                if (content != earth && material != null && material.HasProperty(BakedNightTexture)) renderer.SetPropertyBlock(null);
             }
         }
 

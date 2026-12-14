@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace SolarSystemAR.Tests
@@ -7,6 +8,38 @@ namespace SolarSystemAR.Tests
     public class PlanetPanelLayoutTests
     {
         private static readonly Rect Safe = new Rect(0, 0, 720, 1280);
+
+        [Test]
+        public void PlayerAllowsRotationBetweenPortraitAndBothLandscapeLayouts()
+        {
+            Assert.AreEqual(UIOrientation.AutoRotation, PlayerSettings.defaultInterfaceOrientation);
+            Assert.IsTrue(PlayerSettings.allowedAutorotateToPortrait);
+            Assert.IsTrue(PlayerSettings.allowedAutorotateToLandscapeLeft);
+            Assert.IsTrue(PlayerSettings.allowedAutorotateToLandscapeRight);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void LandscapeCutawayReservesBothPossibleDrawerEdges(bool right)
+        {
+            var safe = LabSkin.LandscapeContent(new Rect(0, 0, 2048, 1280));
+            float width = 2048 * .34f;
+            var sheet = new Rect(right ? safe.xMax - width : safe.xMin, safe.yMin, width, 735);
+            var area = PlanetPanelLayout.CutawayArea(safe, sheet);
+            AssertInside(safe, area);
+            Assert.IsFalse(area.Overlaps(sheet));
+            Assert.GreaterOrEqual(right ? sheet.xMin - area.xMax : area.xMin - sheet.xMax, 19.99f);
+            Assert.AreEqual(safe.height, area.height);
+        }
+
+        [Test]
+        public void HiddenDrawerReleasesSpaceAndPortraitDrawerReservesBottom()
+        {
+            Assert.AreEqual(Safe, PlanetPanelLayout.CutawayArea(Safe, Rect.zero));
+            var area = PlanetPanelLayout.CutawayArea(Safe, new Rect(12, 12, 696, 620));
+            Assert.AreEqual(640f, area.yMin);
+            Assert.AreEqual(Safe.width, area.width);
+        }
 
         private static void AssertInside(Rect outer, Rect inner)
         {

@@ -11,6 +11,20 @@ namespace SolarSystemAR
         private const float SwitchPenalty = 80f;
         private const float FollowSlow = 5f, FollowFast = 28f, FollowFastDistance = 120f;
 
+        // Reserve the entire docked edge so the layer labels and their detail box
+        // cannot slip behind the drawer, even while it expands or tracking moves.
+        public static Rect CutawayArea(Rect safe, Rect drawer)
+        {
+            if (drawer.height <= 0 || drawer.width <= 0) return safe;
+            if (drawer.width > safe.width * .6f)
+                safe.yMin = Mathf.Clamp(drawer.yMax + 8f, safe.yMin, safe.yMax);
+            else if (drawer.center.x > safe.center.x)
+                safe.xMax = Mathf.Clamp(drawer.xMin - 20f, safe.xMin, safe.xMax);
+            else
+                safe.xMin = Mathf.Clamp(drawer.xMax + 20f, safe.xMin, safe.xMax);
+            return safe;
+        }
+
         public static bool PlaceOverlay(Rect safe, IList<Rect> obstacles, Vector2 preferred, Vector2 minimum, out Rect rect)
         {
             return FindSpace(FreeSpace(safe, obstacles, PlanetGap), new Rect(safe.center.x, safe.yMin, 0, 0),

@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 namespace SolarSystemAR
 {
-    /// 资料抽屉：固定在屏幕底部（横屏平板在右下角），不跟着识别位置移动，所以不会抖，也不挡住星球。
+    /// 资料抽屉：竖屏固定在底部，横屏打开时选星球对侧，追踪抖动不会带着面板移动。
     /// 场上有几颗星球就有几张卡牌，顺序和它们在画面上从左到右一致；左右滑动切换星球，
     /// 上拉展开后上下滚动阅读当前星球的介绍。
     public class PlanetInfoDrawer : MonoBehaviour
@@ -57,7 +57,7 @@ namespace SolarSystemAR
         private SunQuizMode quiz;
         private readonly List<Card> cards = new List<Card>();
         private readonly List<Image> dots = new List<Image>();
-        private bool expanded, showing;
+        private bool expanded, showing, dockLeft;
         private float height = PeekHeight, appear, scale = 1f, width = PhoneMaxWidth;
         private float position, target, dragStart, velocity, nudgeClock = -1f;
         private bool nudged;
@@ -121,6 +121,12 @@ namespace SolarSystemAR
             {
                 cards.Add(Build(info, content));
                 index = cards.Count - 1;
+            }
+            // Pick once at open, never move a control under a reading or swiping finger.
+            if (!showing || Current != content)
+            {
+                var camera = Camera.main;
+                dockLeft = camera != null && camera.WorldToScreenPoint(content.AnchorWorldPosition).x > Screen.safeArea.center.x;
             }
             Current = content;
             target = index;
@@ -218,14 +224,26 @@ namespace SolarSystemAR
             Rect safe = SafeRect();
             scale = LabSkin.TouchScale(safe);
             bool landscape = scale > 1f;
-            width = landscape ? SideWidth : Mathf.Min(PhoneMaxWidth, safe.width / scale);
+            if (landscape)
+            {
+                // Keep enough local room for the three facts and the cutaway/close actions.
+                width = cards.Count > 1 ? SideWidth : 588f;
+                scale = Mathf.Min(scale, safe.width * .34f / width);
+                safe = LabSkin.LandscapeContent(safe);
+            }
+            else
+            {
+                safe = Rect.MinMaxRect(safe.xMin + 12, safe.yMin + 12, safe.xMax - 12, safe.yMax - 200);
+                width = Mathf.Min(PhoneMaxWidth, safe.width);
+            }
             float bottom = BottomEdge(safe);
             float maxHeight = (safe.yMax - bottom) / scale;
             float goal = Mathf.Min(expanded ? FullHeight : PeekHeight, maxHeight);
             height = Mathf.Lerp(height, goal, 1f - Mathf.Exp(-14f * dt));
             if (Mathf.Abs(height - goal) < .5f) height = goal;
 
-            float x = landscape ? safe.xMax - width * scale : safe.center.x - width * scale * .5f;
+            float x = landscape ? (dockLeft ? safe.xMin : safe.xMax - width * scale)
+                : safe.center.x - width * scale * .5f;
             float eased = 1f - (1f - appear) * (1f - appear);
             float slide = (1f - eased) * (height * scale + 40f);
             sheet.localScale = Vector3.one * scale;
@@ -352,8 +370,7 @@ namespace SolarSystemAR
         {
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, Screen.safeArea.min, null, out Vector2 min);
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, Screen.safeArea.max, null, out Vector2 max);
-            // 顶部留出返回按钮和模式切换按钮的位置。
-            return Rect.MinMaxRect(min.x + 12, min.y + 12, max.x - 12, max.y - 200);
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         }
 
         private int IndexOf(ScanPlanetContent content)
@@ -488,6 +505,9 @@ namespace SolarSystemAR
             title.resizeTextMaxSize = 40;
             Top(title.rectTransform, 24, HeaderTop + 6, right, 50);
             var tagline = NewText("Tagline", faceRect, info.tagline, 24, Accent, FontStyle.Normal);
+            tagline.resizeTextForBestFit = true;
+            tagline.resizeTextMinSize = 16;
+            tagline.resizeTextMaxSize = 24;
             Top(tagline.rectTransform, 24, HeaderTop + 56, right, 32);
 
             var close = NewRect("Close", faceRect);

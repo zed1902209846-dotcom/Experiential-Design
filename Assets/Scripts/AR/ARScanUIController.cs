@@ -17,7 +17,26 @@ namespace SolarSystemAR
             ? hintLabel.rectTransform : null;
 
         private bool sunlight;
-        private bool quizActive;
+        private bool quizActive, cutawayActive;
+        private Image hintBackground;
+
+        public RectTransform StatusBottom
+        {
+            get
+            {
+                if (statusText == null || !statusText.gameObject.activeInHierarchy || string.IsNullOrEmpty(statusText.text))
+                    return null;
+                if (gestureGuideVisible && gesturePreview != null) return (RectTransform)gesturePreview.transform.parent;
+                return statusText.rectTransform;
+            }
+        }
+
+        public void SetCutawayActive(bool active)
+        {
+            if (cutawayActive == active) return;
+            cutawayActive = active;
+            if (statusText != null) statusText.gameObject.SetActive(!quizActive && !active);
+        }
         private const float FeedbackDuration = 3f;
         private float feedbackUntil;
 
@@ -34,10 +53,9 @@ namespace SolarSystemAR
         private string lastCardName;
         private Button skipGuide;
         private GestureTutorialPreview gesturePreview;
-        private readonly System.Collections.Generic.List<RectTransform> tabletScaled =
-            new System.Collections.Generic.List<RectTransform>();
-        private readonly System.Collections.Generic.List<float> tabletBaseX = new System.Collections.Generic.List<float>();
-        private float appliedTabletScale = -1f;
+        private RectTransform backRect, bannerRect;
+        private Vector2 originalBack, originalBanner;
+        private Rect lastCanvas, lastSafe;
 
         public void BeginMuseumGuide()
         {
@@ -293,33 +311,69 @@ namespace SolarSystemAR
             if (statusText != null) statusText.text = message;
         }
 
-        /// 横屏平板上，场景自带的返回键、标题、状态提示和底部提示按同一倍数放大，
-        /// 与谜题面板、剖面标签保持一致。横屏画布更宽，水平偏移也按同一倍数拉开，放大后的返回键不会压到标题。
         private void ApplyTabletScale()
         {
-            float scale = Screen.width >= Screen.height * 1.12f ? 1.45f : 1f;
-            if (Mathf.Approximately(scale, appliedTabletScale)) return;
-            appliedTabletScale = scale;
-            if (tabletScaled.Count == 0)
+            if (statusText == null || statusText.canvas == null) return;
+            var root = statusText.canvas.rootCanvas;
+            var canvas = (RectTransform)root.transform;
+            Rect screen = Screen.safeArea;
+            if (lastCanvas == canvas.rect && lastSafe == screen) return;
+            if (lastCanvas.width == 0)
             {
-                if (statusText != null)
+                backRect = canvas.Find("BackButton") as RectTransform;
+                bannerRect = canvas.Find("Banner") as RectTransform;
+                if (backRect != null) originalBack = backRect.anchoredPosition;
+                if (bannerRect != null) originalBanner = bannerRect.anchoredPosition;
+            }
+            lastCanvas = canvas.rect;
+            lastSafe = screen;
+            Camera eye = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, screen.min, eye, out var min);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, screen.max, eye, out var max);
+            Rect safe = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+            float scale = LabSkin.TouchScale(safe);
+            bool landscape = scale > 1f;
+            Rect content = LabSkin.LandscapeContent(safe);
+            // Centre the row on the 72-unit mode switch (720x1280 quiz canvas).
+            float rowY = content.yMax - 36f * scale * canvas.rect.height / 1280f;
+            if (backRect != null)
+            {
+                backRect.localScale = Vector3.one * scale;
+                backRect.anchoredPosition = landscape
+                    ? new Vector2(content.xMin + backRect.rect.width * scale * .5f, rowY) : originalBack;
+            }
+            if (bannerRect != null)
+            {
+                bannerRect.localScale = Vector3.one * scale;
+                bannerRect.anchoredPosition = landscape ? new Vector2(content.center.x, rowY) : originalBanner;
+            }
+            statusText.rectTransform.localScale = Vector3.one * scale;
+            if (hintLabel != null)
+            {
+                var hint = hintLabel.rectTransform;
+                hint.localScale = Vector3.one * scale;
+                if (hintBackground == null)
                 {
-                    tabletScaled.Add(statusText.rectTransform);
-                    var canvas = statusText.canvas != null ? statusText.canvas.rootCanvas.transform : null;
-                    if (canvas != null)
-                        foreach (var name in new[] { "BackButton", "Banner" })
-                            if (canvas.Find(name) is RectTransform rect) tabletScaled.Add(rect);
+                    hintLabel.color = Color.white;
+                    hintLabel.raycastTarget = false;
+                    hintBackground = new GameObject("Hint background", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                    var bg = hintBackground.rectTransform;
+                    bg.SetParent(hint.parent, false);
+                    bg.SetSiblingIndex(hint.GetSiblingIndex());
+                    bg.anchorMin = hint.anchorMin;
+                    bg.anchorMax = hint.anchorMax;
+                    bg.pivot = hint.pivot;
+                    bg.anchoredPosition = hint.anchoredPosition;
+                    bg.sizeDelta = new Vector2(880f, 100f);
+                    hintBackground.sprite = LabSkin.Solid;
+                    hintBackground.type = Image.Type.Sliced;
+                    hintBackground.color = new Color(.02f, .055f, .09f, .88f);
+                    hintBackground.raycastTarget = false;
                 }
-                if (hintLabel != null) tabletScaled.Add(hintLabel.rectTransform);
-                foreach (var rect in tabletScaled) tabletBaseX.Add(rect.anchoredPosition.x);
+                hintBackground.rectTransform.localScale = hint.localScale;
+                hintBackground.gameObject.SetActive(hint.gameObject.activeSelf);
             }
-            for (int i = 0; i < tabletScaled.Count; i++)
-            {
-                var rect = tabletScaled[i];
-                if (rect == null) continue;
-                rect.localScale = Vector3.one * scale;
-                rect.anchoredPosition = new Vector2(tabletBaseX[i] * scale, rect.anchoredPosition.y);
-            }
+            if (scanFrame != null) scanFrame.transform.localScale = Vector3.one * scale;
         }
 
         private void Update()
@@ -351,7 +405,7 @@ namespace SolarSystemAR
                 secondCardHintAt = -1f;
                 OnTrackingFound();
             }
-            if (statusText != null) statusText.gameObject.SetActive(!on);
+            if (statusText != null) statusText.gameObject.SetActive(!on && !cutawayActive);
             quizActive = on;
             SetHintCovered(pairReady);
         }
@@ -361,6 +415,8 @@ namespace SolarSystemAR
             bool visible = !quizActive && !covered;
             if (hintLabel != null && hintLabel.gameObject.activeSelf != visible)
                 hintLabel.gameObject.SetActive(visible);
+            if (hintBackground != null && hintBackground.gameObject.activeSelf != visible)
+                hintBackground.gameObject.SetActive(visible);
         }
 
         /// 太阳卡光源生效时，把底部提示换成玩法说明；失效后恢复常规手势提示。

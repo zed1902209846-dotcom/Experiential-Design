@@ -12,6 +12,8 @@ namespace SolarSystemAR
         private RectTransform artworkArea;
         private Text title;
         private Text instruction;
+        private Text startLabel;
+        private RawImage sky;
         private Rect previousCanvas, previousSafe;
         private bool dirty = true;
 
@@ -52,21 +54,87 @@ namespace SolarSystemAR
             float height = max.y - min.y;
             bool landscape = width > height * 1.12f;
             Rect canvasRect = canvas.rect;
-            Rect artRect = landscape
-                ? Rect.MinMaxRect(min.x, canvasRect.yMin, min.x + width * .51f, canvasRect.yMax)
-                : canvasRect;
-            Position(artworkArea, canvasRect, artRect.center.x, artRect.yMin, artRect.width, artRect.height);
+            if (sky != null) sky.gameObject.SetActive(landscape);
+            if (landscape)
+            {
+                LayoutLandscape(canvas, canvasRect, min, max);
+                return;
+            }
 
-            const float copyHeight = 339f;
-            float copyCenter = landscape ? max.x - width * .24f : (min.x + max.x) * .5f;
-            float copyWidth = Mathf.Min(width * (landscape ? .44f : .87f), 880f);
-            float copyBottom = landscape
-                ? min.y + Mathf.Max(42f, (height - copyHeight) * .5f)
-                : min.y + Mathf.Max(40f, height * .026f);
-            copyBottom += Mathf.Min(72f, height * .045f);
+            Position(artworkArea, canvasRect, canvasRect.center.x, canvasRect.yMin, canvasRect.width, canvasRect.height);
+            title.resizeTextMaxSize = 78;
+            instruction.resizeTextMaxSize = 39;
+            startLabel.resizeTextMaxSize = 48;
+            float copyCenter = (min.x + max.x) * .5f;
+            float copyWidth = Mathf.Min(width * .87f, 880f);
+            float copyBottom = min.y + Mathf.Max(40f, height * .026f) + Mathf.Min(72f, height * .045f);
             Position((RectTransform)entry.transform, canvasRect, copyCenter, copyBottom, Mathf.Min(420f, copyWidth), 108f);
             Position(instruction.rectTransform, canvasRect, copyCenter, copyBottom + 128f, copyWidth, 105f);
             Position(title.rectTransform, canvasRect, copyCenter, copyBottom + 234f, copyWidth, 105f);
+        }
+
+        private void LayoutLandscape(RectTransform canvas, Rect bounds, Vector2 min, Vector2 max)
+        {
+            // Keep Earth's centre (37% down the portrait artwork) level with the scan prompt.
+            float aspect = artwork.sprite.rect.width / artwork.sprite.rect.height;
+            float artWidth = Mathf.Clamp(bounds.width * .53f, bounds.height * aspect, bounds.height * .81f);
+            float artHeight = artWidth / aspect;
+            float bottom = Mathf.Clamp(bounds.center.y - artHeight * .63f, bounds.yMax - artHeight, bounds.yMin);
+            Position(artworkArea, bounds, bounds.xMin + artWidth * .5f, bottom, artWidth, artHeight);
+
+            if (sky == null)
+            {
+                sky = Child("Sky extension", canvas).gameObject.AddComponent<RawImage>();
+                sky.transform.SetSiblingIndex(artworkArea.GetSiblingIndex() + 1);
+                sky.raycastTarget = false;
+                sky.texture = CreateSky();
+            }
+            float blendStart = bounds.xMin + artWidth * .78f;
+            float skyWidth = bounds.xMax - blendStart;
+            Position(sky.rectTransform, bounds, bounds.xMax - skyWidth * .5f, bounds.yMin, skyWidth, bounds.height);
+            // The fade must finish before the image ends, even on very wide screens.
+            sky.uvRect = new Rect(0, 0, skyWidth / artWidth, 1);
+
+            float left = Mathf.Max(min.x, bounds.xMin + artWidth * .96f);
+            float width = (max.x - left) * .86f;
+            float center = (left + max.x) * .5f;
+            float scale = Mathf.Min(1f, width / 1050f, (max.y - min.y) / 1250f);
+            float y = (min.y + max.y) * .5f - 278f * scale;
+            title.resizeTextMaxSize = Mathf.RoundToInt(168f * scale);
+            instruction.resizeTextMaxSize = Mathf.RoundToInt(51f * scale);
+            startLabel.resizeTextMaxSize = Mathf.RoundToInt(54f * scale);
+            Position(title.rectTransform, bounds, center, y + 337f * scale, width, 220f * scale);
+            Position(instruction.rectTransform, bounds, center, y + 229f * scale, width, 96f * scale);
+            Position((RectTransform)entry.transform, bounds, center, y, 570f * scale, 148f * scale);
+        }
+
+        private static Texture2D CreateSky()
+        {
+            const int size = 768;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[size * size];
+            var random = new System.Random(37);
+            for (int x = 0; x < size; x++)
+            {
+                float u = x / (float)size;
+                float fade = Mathf.SmoothStep(0, 1, Mathf.Clamp01(u / .21f));
+                for (int y = 0; y < size; y++)
+                {
+                    float v = y / (float)size - .51f;
+                    float light = Mathf.Clamp01(1f - u * .9f - v * v * 2f);
+                    int star = random.Next(1800) == 0 ? random.Next(35, 168) : 0;
+                    pixels[y * size + x] = new Color32((byte)(3 + star), (byte)(10 + 16 * light + star),
+                        (byte)(25 + 35 * light + star), (byte)(255 * fade));
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        private void OnDestroy()
+        {
+            if (sky != null) Destroy(sky.texture);
         }
 
         private void CreateMuseumContent(RectTransform canvas)
@@ -90,10 +158,10 @@ namespace SolarSystemAR
             face.type = Image.Type.Sliced;
             face.color = new Color(.38f, .89f, 1f);
             entry.targetGraphic = face;
-            var label = Label(face.transform, "MuseumStartLabel", "Start scanning", font, 48,
+            startLabel = Label(face.transform, "MuseumStartLabel", "Start scanning", font, 48,
                 new Color(.025f, .075f, .12f));
-            label.fontStyle = FontStyle.Bold;
-            Stretch(label.rectTransform);
+            startLabel.fontStyle = FontStyle.Bold;
+            Stretch(startLabel.rectTransform);
             entry.transform.SetAsLastSibling();
         }
 

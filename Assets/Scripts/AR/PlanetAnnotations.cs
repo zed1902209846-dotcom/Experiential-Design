@@ -288,6 +288,7 @@ namespace SolarSystemAR
             if (camera.GetComponent<PhysicsRaycaster>() == null)
                 camera.gameObject.AddComponent<PhysicsRaycaster>();
 
+            if (scanUI != null) scanUI.SetCutawayActive(cutaway.HasCutaway);
             Rect safe = SafeRect();
             layoutObstacles.Clear();
             labelRects.Clear();
@@ -368,6 +369,11 @@ namespace SolarSystemAR
                 annotation.labelShown = annotation.labelShown.HasValue
                     ? PlanetPanelLayout.Follow(annotation.labelShown.Value, labelRect.center, Time.unscaledDeltaTime)
                     : labelRect.center;
+                // Smoothing must never carry a label through a newly opened panel or prompt.
+                var shown = new Rect(annotation.labelShown.Value - labelRect.size * .5f, labelRect.size);
+                if (!PlanetPanelLayout.StillFits(shown, safe, annotation.screenBounds, layoutObstacles, labelRects))
+                    annotation.labelShown = labelRect.center;
+                else labelRect = shown;
                 annotation.label.sizeDelta = labelRect.size;
                 annotation.label.anchoredPosition = annotation.labelShown.Value;
                 annotation.labelOffset = labelRect.center - annotation.screenBounds.center;
@@ -508,7 +514,22 @@ namespace SolarSystemAR
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screenTop, null, out var hintTop);
                 bottom = Mathf.Max(bottom, hintTop.y + 16);
             }
-            return Rect.MinMaxRect(min.x + 16, bottom, max.x - 16, max.y - 84);
+            Rect raw = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+            bool landscape = LabSkin.TouchScale(raw) > 1f;
+            float inset = landscape ? raw.height * .04f : 16f;
+            float top = max.y - (landscape ? raw.height * .13f : 84f);
+            // Convert the actual message/tutorial edge from the 1080 canvas to this 720 canvas.
+            var prompt = scanUI != null ? scanUI.StatusBottom : null;
+            if (prompt != null)
+            {
+                prompt.GetWorldCorners(hintCorners);
+                var root = prompt.GetComponentInParent<Canvas>().rootCanvas;
+                var eye = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
+                var edge = RectTransformUtility.WorldToScreenPoint(eye, hintCorners[0]);
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, edge, null, out var local);
+                top = Mathf.Min(top, local.y - 24f);
+            }
+            return Rect.MinMaxRect(min.x + inset, Mathf.Max(bottom, min.y + inset), max.x - inset, top);
         }
 
         private void AddTapTarget(ScanPlanetContent content)

@@ -75,6 +75,7 @@ namespace SolarSystemAR
         private MaterialPropertyBlock block;
 
         public IReadOnlyList<Rect> ScreenExclusions => exclusions;
+        public bool HasCutaway => open.Count > 0;
 
         private void Awake()
         {
@@ -209,20 +210,20 @@ namespace SolarSystemAR
                 else Orient(entry, camera);
             }
             // 多张剖面同时打开时，后排版的标签要避开前面的标签和所有剖开的星球。
-            // 底部资料抽屉：横跨屏幕时直接抬高安全区底边，否则当作障碍物避开。
+            // Scale from the full canvas before reserving the side drawer.
             if (drawer == null) drawer = GetComponent<PlanetInfoDrawer>();
             var sheet = drawer != null ? drawer.ScreenRect : Rect.zero;
-            if (sheet.height > 0 && sheet.width > safe.width * .6f)
-                safe.yMin = Mathf.Min(safe.yMax, Mathf.Max(safe.yMin, sheet.yMax + 8f));
+            float scale = LabSkin.TouchScale(safe);
+            if (sheet.height > 0 && sheet.width <= safe.width * .6f) scale = Mathf.Min(scale, 1.24f);
+            safe = PlanetPanelLayout.CutawayArea(safe, sheet);
             foreach (var entry in open.Values)
             {
                 if (!entry.visible) continue;
                 obstacles.Clear();
                 obstacles.AddRange(exclusions);
-                if (sheet.height > 0) obstacles.Add(sheet);
                 foreach (var other in open.Values)
                     if (other.visible) obstacles.Add(other.planet);
-                LayoutLabels(entry, camera, entry.planet, safe);
+                LayoutLabels(entry, camera, entry.planet, safe, scale);
             }
         }
 
@@ -401,11 +402,9 @@ namespace SolarSystemAR
             return score;
         }
 
-        private void LayoutLabels(Open entry, Camera camera, Rect planet, Rect safe)
+        private void LayoutLabels(Open entry, Camera camera, Rect planet, Rect safe, float scale)
         {
             int count = entry.labels.Count;
-            // 平板横屏时画布单位在屏幕上更小，标签整体放大，保证文字和点按区域够大。
-            float scale = LabSkin.TouchScale(safe);
             float width = LabelWidth * scale, height = LabelHeight * scale, gap = LabelGap * scale;
             var anchors = new Vector2[count];
             var rects = new Rect[count];
@@ -439,7 +438,11 @@ namespace SolarSystemAR
                     ? PlanetPanelLayout.Hold(label.shown.Value, target, HoldDistance * scale, ref label.moving,
                         Time.unscaledDeltaTime)
                     : target;
-                var rect = new Rect(label.shown.Value - new Vector2(width, height) * .5f, new Vector2(width, height));
+                // Clamp after smoothing as well, including the first frame after a rotation.
+                var center = label.shown.Value;
+                center.x = Mathf.Clamp(center.x, safe.xMin + width * .5f, safe.xMax - width * .5f);
+                label.shown = center;
+                var rect = new Rect(center - new Vector2(width, height) * .5f, new Vector2(width, height));
                 label.root.anchoredPosition = rect.center;
                 label.root.sizeDelta = new Vector2(LabelWidth, LabelHeight);
                 label.root.localScale = Vector3.one * scale;
@@ -496,7 +499,9 @@ namespace SolarSystemAR
         {
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, Screen.safeArea.min, null, out Vector2 min);
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, Screen.safeArea.max, null, out Vector2 max);
-            return Rect.MinMaxRect(min.x + 16, min.y + 16, max.x - 16, max.y - 16);
+            Rect safe = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+            return LabSkin.TouchScale(safe) > 1f ? LabSkin.LandscapeContent(safe)
+                : Rect.MinMaxRect(min.x + 16, min.y + 16, max.x - 16, max.y - 16);
         }
 
         // ---------- 切面贴图 ----------

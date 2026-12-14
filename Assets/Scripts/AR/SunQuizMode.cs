@@ -181,9 +181,12 @@ namespace SolarSystemAR
             exclusions.Clear();
             Rect safe = SafeRect();
             float scale = LabSkin.TouchScale(safe);
+            bool landscape = scale > 1f;
+            if (landscape) safe = LabSkin.LandscapeContent(safe);
+            else safe = Rect.MinMaxRect(safe.xMin + 16, safe.yMin + 16, safe.xMax - 16, safe.yMax - 16);
             toggle.localScale = Vector3.one * scale;
-            // 顶部一行被返回键和「SCAN PLANET CARDS」标题占用（手机竖屏时切换按钮会压到标题），放到下一行右侧。
-            toggle.anchoredPosition = new Vector2(safe.xMax, TopBarBottom(safe, scale) - 12f * scale);
+            // Keep the second row on phones. Landscape has room for one navigation row.
+            toggle.anchoredPosition = new Vector2(safe.xMax, landscape ? safe.yMax : TopBarBottom(safe, scale) - 12f * scale);
             ToggleRect = ScaledRect(toggle, scale, 1f, 1f);
             exclusions.Add(ToggleRect);
             if (!Active) return;
@@ -191,7 +194,7 @@ namespace SolarSystemAR
             float width = Mathf.Min((safe.width - 32f) / scale, 700f);
             panel.sizeDelta = new Vector2(width, panel.sizeDelta.y);
             panel.localScale = Vector3.one * scale;
-            panel.anchoredPosition = new Vector2(safe.center.x, safe.yMin + 12f);
+            panel.anchoredPosition = new Vector2(safe.center.x, safe.yMin + (landscape ? 0f : 12f));
             exclusions.Add(ScaledRect(panel, scale, .5f, 0f));
         }
 
@@ -226,7 +229,7 @@ namespace SolarSystemAR
         {
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, Screen.safeArea.min, null, out Vector2 min);
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, Screen.safeArea.max, null, out Vector2 max);
-            return Rect.MinMaxRect(min.x + 16, min.y + 16, max.x - 16, max.y - 16);
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         }
 
         private void AnimateBadge(float now)

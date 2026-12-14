@@ -20,6 +20,13 @@ namespace SolarSystemAR
         public static float TouchScale(Rect safeCanvasRect) =>
             safeCanvasRect.width >= safeCanvasRect.height * 1.12f ? 1.45f : 1f;
 
+        // The scan and quiz canvases have different reference resolutions.
+        public static Rect LandscapeContent(Rect safe)
+        {
+            float inset = safe.height * .04f;
+            return Rect.MinMaxRect(safe.xMin + inset, safe.yMin + inset, safe.xMax - inset, safe.yMax - inset);
+        }
+
         private static Sprite Build(bool hollow)
         {
             var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
