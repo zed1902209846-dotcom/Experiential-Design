@@ -57,9 +57,9 @@ namespace SolarSystemAR
         private const float SidePenalty = 4000f, KeepSideBonus = 1500f;
         private static Mesh wedgeShell;
 
-        private static readonly Color Accent = new Color(.32f, .88f, .96f);
-        private static readonly Color PanelFill = new Color(.025f, .055f, .09f, .94f);
-        private static readonly Color Selected = new Color(.1f, .26f, .33f, .96f);
+        private static readonly Color Accent = ScanStyle.Teal;
+        private static readonly Color PanelFill = ScanStyle.Paper;
+        private static readonly Color Selected = ScanStyle.Mint;
 
         private readonly Dictionary<ScanPlanetContent, Open> open = new Dictionary<ScanPlanetContent, Open>();
         private readonly Dictionary<string, Material> faces = new Dictionary<string, Material>();
@@ -80,7 +80,7 @@ namespace SolarSystemAR
         private void Awake()
         {
             library = Resources.Load<PlanetCutawayLibrary>(PlanetCutawayLibrary.ResourcePath);
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font = ScanStyle.Body;
             var root = new GameObject("PlanetCutawayLabels", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler),
                 typeof(GraphicRaycaster));
             canvasRect = root.GetComponent<RectTransform>();
@@ -196,6 +196,8 @@ namespace SolarSystemAR
             if (camera == null) return;
 
             Rect safe = SafeRect();
+            var full = ScanStyle.Safe(canvasRect);
+            safe.yMin = full.yMin + ScanStyle.Bottom(full);
             // 标签不进入顶栏和模式切换按钮所在的那一条。
             if (quiz == null) quiz = GetComponent<SunQuizMode>();
             if (quiz != null && quiz.ToggleRect.height > 0)
@@ -595,7 +597,7 @@ namespace SolarSystemAR
             badge.anchorMin = badge.anchorMax = new Vector2(0, .5f);
             badge.anchoredPosition = new Vector2(32, 0);
 
-            label.title = NewText("Name", label.root, layer.name, 26, Color.white);
+            label.title = NewText("Name", label.root, layer.name, 26, ScanStyle.Ink);
             label.title.fontStyle = FontStyle.Bold;
             // 名称较长（如 Convective zone）时缩小字号而不是被截断。
             label.title.resizeTextForBestFit = true;
@@ -603,7 +605,10 @@ namespace SolarSystemAR
             label.title.resizeTextMaxSize = 26;
             Region(label.title.rectTransform, 60, 6, 10, 30);
             label.size = NewText("Size", label.root, layer.size, 19, Accent);
-            Region(label.size.rectTransform, 60, 34, 10, 24);
+            Region(label.size.rectTransform, 60, 31, 10, 31);
+            label.size.resizeTextForBestFit = true;
+            label.size.resizeTextMinSize = 14;
+            label.size.resizeTextMaxSize = 19;
 
             var button = label.root.gameObject.AddComponent<Button>();
             button.targetGraphic = label.fill;
@@ -653,7 +658,7 @@ namespace SolarSystemAR
             image.pixelsPerUnitMultiplier = 1.6f;
             image.color = Selected;
             image.raycastTarget = false;
-            entry.fact = NewText("Fact", entry.factBox, "", 21, Color.white);
+            entry.fact = NewText("Fact", entry.factBox, "", 21, ScanStyle.Ink);
             entry.fact.verticalOverflow = VerticalWrapMode.Overflow;
             var rect = entry.fact.rectTransform;
             rect.anchorMin = Vector2.zero;

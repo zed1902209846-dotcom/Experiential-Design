@@ -1,444 +1,289 @@
 using UnityEngine;
 using UnityEngine.UI;
+using static SolarSystemAR.ScanStyle;
 
 namespace SolarSystemAR
 {
-    /// 扫描界面状态：识别前显示扫描框；识别后提示点击行星或捏合缩放。
+    /// ScanScene uses the same safe-area coordinates as the cards, quiz and lab.
+    /// The legacy labels remain available to the standalone AR scenes.
     public class ARScanUIController : MonoBehaviour
     {
         [SerializeField] private Text statusText;
         [SerializeField] private GameObject scanFrame;
         [SerializeField] private Text hintLabel;
-        [SerializeField] private string foundHint = "Tap: details | Drag: rotate\nHold 0.5s + drag: move | Pinch on planet: resize";
-        [SerializeField] private string sunHint = "The Sun card is the light!\nMove a planet around it to make day and night";
+        [SerializeField] private string foundHint = "Tap for facts. Pinch to resize.";
+        [SerializeField] private string sunHint = "Move a planet around the Sun.";
         [SerializeField] private string lostHint = "Point the camera at your planet cards";
         [SerializeField] private string lostStatus = "Scanning for planet cards...";
-        public RectTransform HintRect => hintLabel != null && hintLabel.gameObject.activeInHierarchy
-            ? hintLabel.rectTransform : null;
 
-        private bool sunlight;
-        private bool quizActive, cutawayActive;
-        private Image hintBackground;
-
-        public RectTransform StatusBottom
-        {
-            get
-            {
-                if (statusText == null || !statusText.gameObject.activeInHierarchy || string.IsNullOrEmpty(statusText.text))
-                    return null;
-                if (gestureGuideVisible && gesturePreview != null) return (RectTransform)gesturePreview.transform.parent;
-                return statusText.rectTransform;
-            }
-        }
-
-        public void SetCutawayActive(bool active)
-        {
-            if (cutawayActive == active) return;
-            cutawayActive = active;
-            if (statusText != null) statusText.gameObject.SetActive(!quizActive && !active);
-        }
-        private const float FeedbackDuration = 3f;
-        private float feedbackUntil;
-
-        private const float ScanAdviceDelay = 5f;
-        private const float GlareAdviceDelay = 11f;
-        private float firstScanStarted = -1f;
-        private float secondCardHintAt = -1f;
-        private bool inspected;
-        private string afterFeedback = "";
-        private string secondCardHint;
-        private enum GestureStep { Resize, Move, Finished }
-        private GestureStep gestureStep;
-        private bool gestureGuideVisible;
-        private string lastCardName;
-        private Button skipGuide;
-        private GestureTutorialPreview gesturePreview;
-        private RectTransform backRect, bannerRect;
-        private Vector2 originalBack, originalBanner;
-        private Rect lastCanvas, lastSafe;
+        private RectTransform canvas, back, help, guide, controls, returnButton, frame, popup, dialog, star;
+        private Text heading, detail, returnLabel, instructions;
+        private Image move, spin;
+        private PlanetAnnotations planets;
+        private SunQuizMode quiz;
+        private GravityJumpComparison lab;
+        private PlanetInfoDrawer drawer;
+        private bool scanning, sunlight, quizActive, spinMode;
+        private float scanStart, until;
+        private string notice;
+        private PlanetTapTarget candidate;
+        private string candidateName;
+        private string namedReturn;
+        public bool SpinMode => spinMode;
+        public bool Blocked => quizActive || (popup != null && popup.gameObject.activeSelf);
+        private CardTrail trail;
 
         public void BeginMuseumGuide()
         {
-            inspected = false;
-            gestureStep = GestureStep.Resize;
-            SetGestureGuideVisible(false);
-            secondCardHintAt = -1f;
-            firstScanStarted = Time.unscaledTime;
+            if (canvas == null) Build();
             OnTrackingLost();
-            if (statusText == null) return;
-
-            statusText.raycastTarget = false;
-            statusText.color = Color.white;
-            statusText.fontSize = 38;
-            statusText.rectTransform.sizeDelta = new Vector2(920f, 120f);
-            var position = statusText.rectTransform.anchoredPosition;
-            // 稍微下移，给顶栏下方的 EXPLORE | QUIZ 切换按钮留出一行。
-            statusText.rectTransform.anchoredPosition = new Vector2(position.x, 630f);
-            var outline = statusText.GetComponent<Outline>();
-            if (outline == null) outline = statusText.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(0.02f, 0.06f, 0.11f, 0.95f);
-            outline.effectDistance = new Vector2(2f, -2f);
-            if (skipGuide == null) BuildGestureGuideUI();
-
-            // Keep the navigation legible over bright camera images.
-            var root = statusText.canvas.rootCanvas.transform;
-            var back = root.Find("BackButton")?.GetComponent<Image>();
-            if (back != null)
-            {
-                back.sprite = LabSkin.Solid;
-                back.type = Image.Type.Sliced;
-                back.color = new Color(.035f, .065f, .105f, .94f);
-            }
-            var title = root.Find("Banner")?.GetComponent<Text>();
-            if (title != null)
-            {
-                title.fontStyle = FontStyle.Bold;
-                var shadow = title.GetComponent<Outline>() ?? title.gameObject.AddComponent<Outline>();
-                shadow.effectColor = outline.effectColor;
-                shadow.effectDistance = outline.effectDistance;
-            }
-            ShowFirstScanAdvice(0f);
         }
 
-        public void OnMuseumCardFound(string name, string eligiblePlanetId, bool pairReady)
+        private void Build()
         {
-            firstScanStarted = -1f;
-            secondCardHintAt = -1f;
-            OnTrackingFound();
-            if (pairReady)
+            planets = GetComponent<PlanetAnnotations>();
+            quiz = GetComponent<SunQuizMode>();
+            lab = GetComponent<GravityJumpComparison>();
+            drawer = GetComponent<PlanetInfoDrawer>();
+            var original = statusText != null && statusText.canvas != null
+                ? statusText.canvas.rootCanvas.transform : transform.parent;
+            foreach (string key in new[] { "Hint", "Status", "Banner", "ScanFrame", "BackButton" })
             {
-                gestureStep = GestureStep.Finished;
-                SetGestureGuideVisible(false);
+                var old = original != null ? original.Find(key) : null;
+                if (old != null) old.gameObject.SetActive(false);
+            }
+            canvas = RectOf("ScanHUD",null);
+            var root = canvas.gameObject.AddComponent<Canvas>();
+            root.renderMode = RenderMode.ScreenSpaceOverlay;
+            root.sortingOrder = 60;
+            var scaler = canvas.gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(720,1280);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+            canvas.gameObject.AddComponent<GraphicRaycaster>();
+
+            frame = RectOf("CameraFrame",canvas);
+            for (int i = 0; i < 4; i++)
+            {
+                var corner = Icon(frame,"Corner",86).rectTransform;
+                corner.anchorMin = corner.anchorMax = new Vector2(i == 1 || i == 2 ? 1 : 0, i < 2 ? 1 : 0);
+                corner.anchoredPosition = Vector2.zero;
+                corner.localRotation = Quaternion.Euler(0,0,-90*i);
+            }
+            trail = new CardTrail();
+            back = Action(canvas,"Back",null,Paper,Back,94,94,30,true).rectTransform;
+            help = Action(canvas,"Help",null,Paper,ShowHelp,94,94,30,true).rectTransform;
+            guide = RectOf("StarGuide",canvas);
+            Fill(guide,Paper,40,true);
+            star = Icon(guide,"Star",88).rectTransform;
+            star.localRotation = Quaternion.Euler(0,0,9);
+            heading = Copy(guide,"",36,true);
+            detail = Copy(guide,"",25);
+            heading.alignment = detail.alignment = TextAnchor.MiddleLeft;
+            controls = RectOf("GestureMode",canvas);
+            Fill(controls,Lilac,48,true);
+            controls.sizeDelta = new Vector2(376,100);
+            move = Action(controls,"Move","Move",Mint,()=>SetMode(false),178,86);
+            spin = Action(controls,"Spin","Spin",Lilac,()=>SetMode(true),170,86);
+            move.rectTransform.anchoredPosition = new Vector2(-92,0);
+            spin.rectTransform.anchoredPosition = new Vector2(96,0);
+            returnButton = Action(canvas,"Return","Back to card",Honey,ReturnPlanet,270,96,31,true).rectTransform;
+            returnLabel = returnButton.GetComponentInChildren<Text>();
+            popup = RectOf("HowToPlay",canvas);
+            popup.anchorMin = Vector2.zero;
+            popup.anchorMax = Vector2.one;
+            popup.offsetMin = popup.offsetMax = Vector2.zero;
+            popup.gameObject.AddComponent<Image>().color = new Color(.10f,.13f,.23f,.48f);
+            dialog = RectOf("HelpCard",popup);
+            dialog.sizeDelta = new Vector2(622,566);
+            Fill(dialog,Paper,44,true);
+            Icon(dialog,"Star",98,0,211);
+            Place(Copy(dialog,"How to play",46,true).rectTransform,0,126,532,76);
+            instructions = Copy(dialog,"",30);
+            Place(instructions.rectTransform,0,-20,554,235);
+            Action(dialog,"Close","Got it",Mint,HideHelp,228,90,32).rectTransform.anchoredPosition = new Vector2(0,-202);
+            popup.gameObject.SetActive(false);
+            SetMode(false);
+        }
+
+        private void ShowHelp()
+        {
+            instructions.text = quizActive
+                ? "Keep the Sun card in view.\nAdd one planet card to answer.\nHold it still until the answer appears.\nTap Explore to go back."
+                : "Scan a card. Tap a planet for facts.\nMove: drag it to a new spot.\nSpin: drag to turn it. Pinch to resize.\nTap the yellow button to put it back.\nAdd a second planet to compare.";
+            popup.gameObject.SetActive(true);
+        }
+
+        private void HideHelp() => popup.gameObject.SetActive(false);
+
+        private void Back()
+        {
+            if (quizActive) quiz.SetActive(false);
+            else if (planets != null && planets.IsOpen) planets.Close();
+            else GoBack();
+        }
+
+        private void SetMode(bool spinSelected)
+        {
+            spinMode = spinSelected;
+            move.color = spinMode ? Lilac : Mint;
+            spin.color = spinMode ? Mint : Lilac;
+            until = 0;
+        }
+
+        private void Notify(string text, float seconds = 3)
+        {
+            notice = text;
+            until = Time.unscaledTime + seconds;
+        }
+
+        private void ReturnPlanet()
+        {
+            if (candidate == null || Blocked) return;
+            candidate.ReturnToCard();
+            Notify(candidateName + " is back!",1.6f);
+        }
+
+        private void LateUpdate()
+        {
+            if (canvas == null) return;
+            Rect safe = Safe(canvas);
+            if (safe.width < 1 || safe.height < 1) return;
+            float scale = Scale(safe);
+            float pad = Gutter(safe);
+            float left = safe.xMin + pad, right = safe.xMax - pad, bottom = safe.yMin + pad;
+            back.localScale = help.localScale = dialog.localScale = Vector3.one * scale;
+            float y = safe.yMax - pad - 52*scale;
+            back.anchoredPosition = new Vector2(left+47*scale,y);
+            help.anchoredPosition = new Vector2(right-47*scale,y);
+            dialog.anchoredPosition = safe.center;
+            frame.gameObject.SetActive(scanning && !quizActive);
+            Rect tools = lab != null ? lab.ToolArea : Rect.zero;
+            bool stacked = !scanning && tools.width > 0;
+            guide.gameObject.SetActive(!quizActive && !stacked);
+            controls.gameObject.SetActive(!scanning && !quizActive);
+            bool compact = Compact(safe);
+            candidate = planets != null ? planets.ReturnCandidate(out candidateName) : null;
+            bool showReturn = !scanning && !quizActive && candidate != null;
+            returnButton.gameObject.SetActive(showReturn);
+            trail.Draw(showReturn && !Blocked && !candidate.IsDragging && planets.TrackedCount == 1 ? candidate : null, safe);
+            if (quizActive) return;
+
+            if (scanning)
+            {
+                float w = Mathf.Min(safe.width*.65f,safe.height*.425f);
+                Place(frame,safe.center.x,safe.center.y+16,w,w*1.19f);
+                float t = Time.unscaledTime-scanStart;
+                heading.text = "Scan a planet card";
+                detail.text = t > 11 ? "Glare? Tilt the screen a little." : t > 5 ? "Move back to see the whole card." : "Fit the card inside the frame.";
+                LayoutGuide(Mathf.Min((right-left)/scale,590),144,safe.center.x,bottom+72*scale,scale);
                 return;
             }
 
-            lastCardName = name;
-            secondCardHint = SecondCardAdvice(eligiblePlanetId);
-            if (gestureStep != GestureStep.Finished)
+            bool pair = lab != null && lab.SecondPlanetId != null;
+            heading.text = spinMode ? "Drag to spin" : "Drag to move";
+            detail.text = Time.unscaledTime < until ? notice : sunlight && !pair ? "Move around the Sun."
+                : pair || (drawer != null && drawer.Showing) ? "Pinch to resize." : "Tap for facts.";
+            if (showReturn)
             {
-                ShowGestureGuide(name);
-                return;
-            }
-            ShowExploreGuide(name);
-        }
-
-        private void ShowExploreGuide(string detectedName = null)
-        {
-            if (!inspected) secondCardHintAt = Time.unscaledTime + 11f;
-            string next = inspected ? secondCardHint : $"Tap {lastCardName} to see what makes it special.";
-            if (detectedName == null) ShowStatus(next);
-            else ShowStatus($"<b>{detectedName} detected</b>\n{next}", FeedbackDuration, next);
-        }
-
-        public void OnMuseumGesture(PlanetGesture gesture)
-        {
-            if (!gestureGuideVisible) return;
-            if (gestureStep == GestureStep.Resize && gesture == PlanetGesture.Resize)
-            {
-                gestureStep = GestureStep.Move;
-                ShowGestureGuide();
-            }
-            else if (gestureStep == GestureStep.Move && gesture == PlanetGesture.Move)
-                FinishGestureGuide();
-        }
-
-        private void ShowGestureGuide(string detectedName = null)
-        {
-            SetGestureGuideVisible(true);
-            bool resize = gestureStep == GestureStep.Resize;
-            if (gesturePreview != null) gesturePreview.Play(resize ? PlanetGesture.Resize : PlanetGesture.Move);
-            string title = resize ? "Pinch to resize" : "Move with one finger";
-            string instruction = resize ? "Pinch in or out with two fingers over the planet."
-                : "Lift both fingers. Press and hold, then drag.";
-            string guide = $"<b>{title}</b>\n{instruction}";
-            if (detectedName == null) ShowStatus(guide);
-            else ShowStatus($"<b>{detectedName} detected</b>\n{instruction}", 2f, guide);
-        }
-
-        private void FinishGestureGuide()
-        {
-            gestureStep = GestureStep.Finished;
-            SetGestureGuideVisible(false);
-            ShowExploreGuide();
-        }
-
-        private void SetGestureGuideVisible(bool visible)
-        {
-            gestureGuideVisible = visible;
-            if (skipGuide != null) skipGuide.gameObject.SetActive(visible);
-            if (gesturePreview != null) gesturePreview.transform.parent.gameObject.SetActive(visible);
-        }
-
-        private void BuildGestureGuideUI()
-        {
-            var previewFrame = new GameObject("GestureDemonstration", typeof(RectTransform), typeof(Canvas), typeof(Image));
-            var previewRect = (RectTransform)previewFrame.transform;
-            PlaceGuideControl(previewRect, new Vector2(-155f, -12f), new Vector2(278f, 136f));
-            var background = previewFrame.GetComponent<Image>();
-            background.sprite = LabSkin.Solid;
-            background.type = Image.Type.Sliced;
-            background.color = new Color(.03f, .075f, .12f, .92f);
-            background.raycastTarget = false;
-            gesturePreview = new GameObject("Preview", typeof(RectTransform), typeof(GestureTutorialPreview))
-                .GetComponent<GestureTutorialPreview>();
-            var art = gesturePreview.rectTransform;
-            art.SetParent(previewRect, false);
-            art.anchorMin = Vector2.zero;
-            art.anchorMax = Vector2.one;
-            art.offsetMin = art.offsetMax = Vector2.zero;
-            gesturePreview.raycastTarget = false;
-
-            var button = new GameObject("SkipGestureGuide", typeof(RectTransform), typeof(Image), typeof(Button));
-            var rect = (RectTransform)button.transform;
-            PlaceGuideControl(rect, new Vector2(155f, -40f), new Vector2(290f, 80f));
-            var image = button.GetComponent<Image>();
-            image.sprite = LabSkin.Solid;
-            image.type = Image.Type.Sliced;
-            image.color = new Color(.03f, .075f, .12f, .92f);
-            skipGuide = button.GetComponent<Button>();
-            skipGuide.targetGraphic = image;
-            skipGuide.onClick.AddListener(FinishGestureGuide);
-
-            var label = new GameObject("Label", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
-            label.transform.SetParent(rect, false);
-            label.rectTransform.anchorMin = Vector2.zero;
-            label.rectTransform.anchorMax = Vector2.one;
-            label.rectTransform.offsetMin = label.rectTransform.offsetMax = Vector2.zero;
-            label.font = statusText.font;
-            label.fontSize = 34;
-            label.color = Color.white;
-            label.alignment = TextAnchor.MiddleCenter;
-            label.raycastTarget = false;
-            label.text = "Skip tutorial";
-            SetGestureGuideVisible(false);
-        }
-
-        private void PlaceGuideControl(RectTransform rect, Vector2 position, Vector2 size)
-        {
-            rect.SetParent(statusText.transform, false);
-            rect.anchorMin = rect.anchorMax = new Vector2(.5f, 0f);
-            rect.pivot = new Vector2(.5f, 1f);
-            rect.anchoredPosition = position;
-            rect.sizeDelta = size;
-        }
-
-        public void OnMuseumProfileOpened(string eligiblePlanetId)
-        {
-            inspected = true;
-            secondCardHintAt = -1f;
-            secondCardHint = SecondCardAdvice(eligiblePlanetId);
-            if (!gestureGuideVisible) ShowStatus(secondCardHint);
-        }
-
-        public void OnMuseumCardLost(string name, bool anyCardsVisible, bool hadPair, bool pairReady, bool interrupted)
-        {
-            if (pairReady)
-            {
-                if (interrupted) ShowStatus($"The {name} card left the view. Make a new prediction.", FeedbackDuration);
-                return;
-            }
-            if (gestureGuideVisible && anyCardsVisible) return;
-            SetGestureGuideVisible(false);
-            secondCardHintAt = -1f;
-            if (!anyCardsVisible) OnTrackingLost();
-            if (interrupted)
-                ShowStatus($"<b>Bring the {name} card back into view</b>\nOnce both cards are visible, try again.");
-            else if (hadPair || anyCardsVisible)
-                ShowStatus($"<b>Bring the {name} card back into view</b>\nKeep both cards in view.");
-            else
-                ShowStatus($"<b>Bring the {name} card back into the frame</b>\nKeep the whole card in view.");
-        }
-
-        private static string SecondCardAdvice(string eligiblePlanetId)
-        {
-            switch (eligiblePlanetId)
-            {
-                case "earth": return "Place the Mars card beside the Earth card.\nKeep both cards in view.";
-                case "mars": return "Place the Earth card beside the Mars card.\nKeep both cards in view.";
-                default: return "Add a different planet card.\nKeep both cards in view.";
-            }
-        }
-
-        private void ShowFirstScanAdvice(float elapsed)
-        {
-            string advice = elapsed >= GlareAdviceDelay ? "Seeing glare? Tilt the tablet slightly."
-                : elapsed >= ScanAdviceDelay ? "Raise the tablet so the whole card fits in the frame."
-                : "Fit the whole card inside the frame.";
-            string copy = "<b>Scan one planet card</b>\n" + advice;
-            if (statusText != null && statusText.text != copy) ShowStatus(copy);
-        }
-
-        public void ShowScanGuide()
-        {
-            OnTrackingLost();
-            if (statusText == null) return;
-
-            statusText.raycastTarget = false;
-            statusText.color = Color.white;
-            statusText.rectTransform.sizeDelta = new Vector2(920f, 120f);
-            var outline = statusText.GetComponent<Outline>();
-            if (outline == null) outline = statusText.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(0.02f, 0.06f, 0.11f, 0.95f);
-            outline.effectDistance = new Vector2(2f, -2f);
-            ShowStatus("<b>Place a card inside the frame</b>\nKeep the whole card visible and avoid glare.");
-        }
-
-        public void OnCardFound(string cardName, bool isFirstCard)
-        {
-            OnTrackingFound();
-            string nextStep = isFirstCard
-                ? "\nTap the model or scan another card."
-                : "";
-            ShowStatus($"<b>{cardName} detected</b>{nextStep}", FeedbackDuration);
-        }
-
-        public void OnCardLost(string cardName, bool hasOtherCards)
-        {
-            if (hasOtherCards)
-            {
-                ShowStatus($"<b>{cardName} left view</b>\nBring it back into view.", FeedbackDuration);
-                return;
-            }
-
-            OnTrackingLost();
-            ShowStatus($"<b>{cardName} left view</b>\nBring the card back into the frame.");
-        }
-
-        private void ShowStatus(string message, float duration = 0f, string next = "")
-        {
-            afterFeedback = next;
-            feedbackUntil = duration > 0f ? Time.unscaledTime + duration : 0f;
-            if (statusText != null) statusText.text = message;
-        }
-
-        private void ApplyTabletScale()
-        {
-            if (statusText == null || statusText.canvas == null) return;
-            var root = statusText.canvas.rootCanvas;
-            var canvas = (RectTransform)root.transform;
-            Rect screen = Screen.safeArea;
-            if (lastCanvas == canvas.rect && lastSafe == screen) return;
-            if (lastCanvas.width == 0)
-            {
-                backRect = canvas.Find("BackButton") as RectTransform;
-                bannerRect = canvas.Find("Banner") as RectTransform;
-                if (backRect != null) originalBack = backRect.anchoredPosition;
-                if (bannerRect != null) originalBanner = bannerRect.anchoredPosition;
-            }
-            lastCanvas = canvas.rect;
-            lastSafe = screen;
-            Camera eye = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, screen.min, eye, out var min);
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, screen.max, eye, out var max);
-            Rect safe = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
-            float scale = LabSkin.TouchScale(safe);
-            bool landscape = scale > 1f;
-            Rect content = LabSkin.LandscapeContent(safe);
-            // Centre the row on the 72-unit mode switch (720x1280 quiz canvas).
-            float rowY = content.yMax - 36f * scale * canvas.rect.height / 1280f;
-            if (backRect != null)
-            {
-                backRect.localScale = Vector3.one * scale;
-                backRect.anchoredPosition = landscape
-                    ? new Vector2(content.xMin + backRect.rect.width * scale * .5f, rowY) : originalBack;
-            }
-            if (bannerRect != null)
-            {
-                bannerRect.localScale = Vector3.one * scale;
-                bannerRect.anchoredPosition = landscape ? new Vector2(content.center.x, rowY) : originalBanner;
-            }
-            statusText.rectTransform.localScale = Vector3.one * scale;
-            if (hintLabel != null)
-            {
-                var hint = hintLabel.rectTransform;
-                hint.localScale = Vector3.one * scale;
-                if (hintBackground == null)
+                if (planets.TrackedCount > 1 && namedReturn != candidateName)
                 {
-                    hintLabel.color = Color.white;
-                    hintLabel.raycastTarget = false;
-                    hintBackground = new GameObject("Hint background", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-                    var bg = hintBackground.rectTransform;
-                    bg.SetParent(hint.parent, false);
-                    bg.SetSiblingIndex(hint.GetSiblingIndex());
-                    bg.anchorMin = hint.anchorMin;
-                    bg.anchorMax = hint.anchorMax;
-                    bg.pivot = hint.pivot;
-                    bg.anchoredPosition = hint.anchoredPosition;
-                    bg.sizeDelta = new Vector2(880f, 100f);
-                    hintBackground.sprite = LabSkin.Solid;
-                    hintBackground.type = Image.Type.Sliced;
-                    hintBackground.color = new Color(.02f, .055f, .09f, .88f);
-                    hintBackground.raycastTarget = false;
+                    namedReturn = candidateName;
+                    returnLabel.text = "Return " + candidateName;
                 }
-                hintBackground.rectTransform.localScale = hint.localScale;
-                hintBackground.gameObject.SetActive(hint.gameObject.activeSelf);
+                if (planets.TrackedCount == 1) { returnLabel.text = "Back to card"; namedReturn = null; }
             }
-            if (scanFrame != null) scanFrame.transform.localScale = Vector3.one * scale;
+            if (stacked)
+            {
+                scale = tools.width / ToolWidth;
+                controls.localScale = returnButton.localScale = Vector3.one * scale;
+                Place(controls, tools.center.x, tools.yMax - 98*scale, ToolWidth, 196);
+                Place(move.rectTransform, 0, 46, ToolWidth-16, 86);
+                Place(spin.rectTransform, 0, -46, ToolWidth-16, 86);
+                returnButton.anchoredPosition = new Vector2(tools.center.x, tools.yMin + 48*scale);
+                return;
+            }
+
+            controls.sizeDelta = new Vector2(376,100);
+            Place(move.rectTransform,-92,0,178,86);
+            Place(spin.rectTransform,96,0,170,86);
+            scale = DockScale(safe);
+            controls.localScale = returnButton.localScale = Vector3.one * scale;
+            if (compact)
+            {
+                LayoutGuide((right-left)/scale,88,safe.center.x,bottom+156*scale,scale);
+                controls.anchoredPosition = new Vector2(showReturn ? left+188*scale : safe.center.x,bottom+50*scale);
+                returnButton.anchoredPosition = new Vector2(right-135*scale,bottom+50*scale);
+            }
+            else
+            {
+                float mid = bottom+59*scale;
+                float width = Mathf.Min(860,(right-left)/scale-295);
+                LayoutGuide(width,118,left+width*scale/2,mid,scale,398);
+                controls.anchoredPosition = new Vector2(left+(width-199)*scale,mid);
+                returnButton.anchoredPosition = new Vector2(right-135*scale,mid);
+            }
         }
 
-        private void Update()
+        private void LayoutGuide(float width, float height, float x, float y, float scale, float reserve = 0)
         {
-            ApplyTabletScale();
-            if (firstScanStarted >= 0f) ShowFirstScanAdvice(Time.unscaledTime - firstScanStarted);
-            if (feedbackUntil > 0f && Time.unscaledTime >= feedbackUntil) ShowStatus(afterFeedback);
-            if (secondCardHintAt >= 0f && Time.unscaledTime >= secondCardHintAt)
+            guide.localScale = Vector3.one*scale;
+            Place(guide,x,y,width,height);
+            float size = Mathf.Min(height-15,94);
+            Place(star,-width/2 + size/2 + 15,0,size,size);
+            float start = -width/2+size+32;
+            float space = width/2-reserve-12-start;
+            if (height < 90)
             {
-                secondCardHintAt = -1f;
-                ShowStatus(secondCardHint);
+                Place(heading.rectTransform,start+space*.215f,0,space*.43f,74);
+                Place(detail.rectTransform,start+space*.72f,0,space*.56f,74);
+            }
+            else
+            {
+                Place(heading.rectTransform,start+space/2,19,space,58);
+                Place(detail.rectTransform,start+space/2,-21,space,43);
             }
         }
+
+        public void OnMuseumCardFound(string name, bool pairReady)
+        {
+            scanning = false;
+            Notify(pairReady ? "Pick an experiment!" : "Tap " + name + " for facts.");
+        }
+
+        public void OnMuseumProfileOpened(string id)
+        {
+            if (id == "sun") { Notify("Add a planet to see day and night."); return; }
+            Notify(id == "earth" ? "Add Mars to compare." : id == "mars" ? "Add Earth to compare." : "Add a second planet.",5);
+        }
+
+        public void OnMuseumCardLost(string name, bool any, bool interrupted)
+        {
+            if (!any) OnTrackingLost();
+            else Notify(interrupted ? "Add " + name + " to retry." : "Bring " + name + " back.");
+        }
+
+        public void SetQuizMode(bool on) { quizActive = on; until = 0; }
+        public void SetSunlight(bool active) => sunlight = active;
 
         public void OnTrackingFound()
         {
+            scanning = false;
             if (scanFrame != null) scanFrame.SetActive(false);
             if (hintLabel != null) hintLabel.text = sunlight ? sunHint : foundHint;
-            ShowStatus("");
+            if (statusText != null) statusText.text = "";
         }
-
-        /// 谜题模式自带题目面板：收起顶部状态提示（连同手势教学）和底部手势提示。
-        public void SetQuizMode(bool on, bool pairReady)
-        {
-            if (!on && pairReady)
-            {
-                gestureStep = GestureStep.Finished;
-                SetGestureGuideVisible(false);
-                secondCardHintAt = -1f;
-                OnTrackingFound();
-            }
-            if (statusText != null) statusText.gameObject.SetActive(!on && !cutawayActive);
-            quizActive = on;
-            SetHintCovered(pairReady);
-        }
-
-        public void SetHintCovered(bool covered)
-        {
-            bool visible = !quizActive && !covered;
-            if (hintLabel != null && hintLabel.gameObject.activeSelf != visible)
-                hintLabel.gameObject.SetActive(visible);
-            if (hintBackground != null && hintBackground.gameObject.activeSelf != visible)
-                hintBackground.gameObject.SetActive(visible);
-        }
-
-        /// 太阳卡光源生效时，把底部提示换成玩法说明；失效后恢复常规手势提示。
-        public void SetSunlight(bool active)
-        {
-            if (sunlight == active) return;
-            sunlight = active;
-            bool scanning = scanFrame != null && scanFrame.activeSelf;
-            if (hintLabel != null && !scanning) hintLabel.text = active ? sunHint : foundHint;
-        }
-
         public void OnTrackingLost()
         {
+            scanning = true;
+            scanStart = Time.unscaledTime;
             sunlight = false;
+            if (canvas != null) { SetMode(false); return; }
             if (scanFrame != null) scanFrame.SetActive(true);
             if (hintLabel != null) hintLabel.text = lostHint;
-            ShowStatus(lostStatus);
+            if (statusText != null) statusText.text = lostStatus;
         }
-
-        public void GoBack()
-        {
-            SceneNavigator.GoTo(SceneNavigator.MainMenu);
-        }
+        public void GoBack() => SceneNavigator.GoTo(SceneNavigator.MainMenu);
+        private void OnDestroy() { if (canvas != null) Destroy(canvas.gameObject); trail?.Dispose(); }
     }
 }

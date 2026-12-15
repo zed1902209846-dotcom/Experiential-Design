@@ -18,6 +18,7 @@ namespace SolarSystemAR
             public PlanetData.Info info;
             public RectTransform label;
             public bool tracked;
+            public PlanetTapTarget tap;
             public bool visible;
             public Rect screenBounds;
             public Profile profile;
@@ -59,14 +60,11 @@ namespace SolarSystemAR
         // 资料展示方式：底部抽屉（默认）；关掉则回到星球旁边的浮动面板，方便对比。
         [SerializeField] private bool useDrawer = true;
         private PlanetInfoDrawer drawer;
-        private readonly Color selectedLabel = new Color(0.32f, 0.88f, 0.96f, 0.96f);
-        private readonly Color normalLabel = new Color(0.02f, 0.055f, 0.09f, 0.92f);
         private readonly Color accent = new Color(0.32f, 0.88f, 0.96f);
         private RectTransform canvasRect;
         private Font font;
         private Texture2D profileAtlas;
         private ARScanUIController scanUI;
-        private readonly Vector3[] hintCorners = new Vector3[4];
         private readonly Dictionary<string, Sprite> profileSkins = new Dictionary<string, Sprite>();
         // Art 图集：从左到右、从上到下；不依赖 PlanetData.All 的顺序。
         private static readonly string[] skinIds =
@@ -78,9 +76,25 @@ namespace SolarSystemAR
         private float suppressTapUntil;
 
         public event System.Action<PlanetData.Info> ProfileOpened;
-        public event System.Action<PlanetGesture> GesturePracticed;
 
-        public void ReportGesture(PlanetGesture gesture) => GesturePracticed?.Invoke(gesture);
+        public bool SpinMode => scanUI != null && scanUI.SpinMode;
+        public bool InputBlocked => (scanUI != null && scanUI.Blocked) || (quiz != null && quiz.Active);
+        public int TrackedCount { get; private set; }
+
+        // The most recently moved, still tracked planet is named on the return button.
+        public PlanetTapTarget ReturnCandidate(out string name)
+        {
+            name = null;
+            PlanetTapTarget target = null;
+            foreach (var a in annotations.Values)
+            {
+                if (!a.tracked || a.tap == null || !a.tap.Displaced) continue;
+                if (target != null && a.tap.LastMoved <= target.LastMoved) continue;
+                target = a.tap;
+                name = DisplayName(a.info);
+            }
+            return target;
+        }
 
         public bool IsOpen => openAnnotations.Count > 0;
         public int OpenPanelCount => openAnnotations.Count;
@@ -90,7 +104,7 @@ namespace SolarSystemAR
             get
             {
                 if (TouchCount() >= 2) suppressTapUntil = Time.unscaledTime + 0.25f;
-                return Time.unscaledTime >= suppressTapUntil;
+                return !InputBlocked && Time.unscaledTime >= suppressTapUntil;
             }
         }
 
@@ -156,15 +170,16 @@ namespace SolarSystemAR
                 annotation = new Annotation { content = content, info = info };
                 var label = NewRect("Name_" + info.id, canvasRect);
                 label.sizeDelta = new Vector2(220, 64);
-                var background = label.gameObject.AddComponent<Image>();
-                background.color = new Color(0.02f, 0.055f, 0.09f, 0.92f);
-                var outline = label.gameObject.AddComponent<Outline>();
-                outline.effectColor = accent;
-                outline.effectDistance = new Vector2(1, -1);
-                var text = NewText("Name", label, DisplayName(info), 32, Color.white);
-                Stretch(text.rectTransform, 10, 4, 10, 4);
+                ScanStyle.Fill(label,ScanStyle.Mint,32,true);
+                var text = NewText("Name", label, DisplayName(info), 34, ScanStyle.Teal);
+                text.font = ScanStyle.Title;
+                text.resizeTextForBestFit = true;
+                text.resizeTextMaxSize = 34;
+                text.resizeTextMinSize = 21;
+                Stretch(text.rectTransform, 12, 1, 39, 1);
                 text.alignment = TextAnchor.MiddleCenter;
-                text.fontStyle = FontStyle.Bold;
+                var next = ScanStyle.Icon(label,"Next",30,-26).rectTransform;
+                next.anchorMin = next.anchorMax = new Vector2(1,.5f);
                 label.gameObject.AddComponent<Button>().onClick.AddListener(() =>
                 {
                     if (CanOpenFromTap) Show(content);
@@ -172,7 +187,9 @@ namespace SolarSystemAR
                 annotation.label = label;
                 annotations.Add(content, annotation);
                 AddTapTarget(content);
+                annotation.tap = content.Model.GetComponent<PlanetTapTarget>();
             }
+            if (!annotation.tracked) TrackedCount++;
             annotation.tracked = true;
             annotation.label.gameObject.SetActive(true);
         }
@@ -180,6 +197,7 @@ namespace SolarSystemAR
         public void Untrack(ScanPlanetContent content)
         {
             if (!annotations.TryGetValue(content, out var annotation)) return;
+            if (annotation.tracked) TrackedCount--;
             annotation.tracked = false;
             annotation.labelOffset = null;
             annotation.labelShown = null;
@@ -238,6 +256,7 @@ namespace SolarSystemAR
             if (!annotations.TryGetValue(content, out var annotation) || !annotation.tracked) return;
             if (drawer != null)
             {
+                if (drawer.Showing && drawer.Current == content) { CloseDrawer(); return; }
                 drawer.Show(annotation.info, content);
                 SetOpen(annotation, true);
                 return;
@@ -288,7 +307,7 @@ namespace SolarSystemAR
             if (camera.GetComponent<PhysicsRaycaster>() == null)
                 camera.gameObject.AddComponent<PhysicsRaycaster>();
 
-            if (scanUI != null) scanUI.SetCutawayActive(cutaway.HasCutaway);
+            if (quiz == null) quiz = GetComponent<SunQuizMode>();
             Rect safe = SafeRect();
             layoutObstacles.Clear();
             labelRects.Clear();
@@ -310,9 +329,6 @@ namespace SolarSystemAR
                 if (drawer.ScreenRect.height > 0) layoutObstacles.Add(drawer.ScreenRect);
             }
 
-            if (scanUI != null)
-                scanUI.SetHintCovered((drawer != null && drawer.Showing)
-                    || (gravityLab != null && gravityLab.enabled && gravityLab.SecondPlanetId != null));
 
             // 横屏平板上资料面板整体放大（文字、按钮一起），而不是只把面板拉大、字还是手机大小。
             float uiScale = LabSkin.TouchScale(safe);
@@ -351,7 +367,7 @@ namespace SolarSystemAR
 
             foreach (var annotation in annotations.Values)
             {
-                if (!annotation.visible || annotation.panelVisible)
+                if (!annotation.visible || annotation.panelVisible || (quiz != null && quiz.Active) || (drawer != null && drawer.Current == annotation.content))
                 {
                     annotation.label.gameObject.SetActive(false);
                     annotation.labelShown = null;
@@ -361,10 +377,6 @@ namespace SolarSystemAR
                 bool placed = PlanetPanelLayout.PlaceLabel(safe, annotation.screenBounds, layoutObstacles, labelRects,
                     annotation.labelOffset, out labelRect);
                 annotation.label.gameObject.SetActive(placed);
-                // 抽屉正在介绍的星球，名称标签高亮，和抽屉对上号。
-                bool selected = drawer != null && drawer.Current == annotation.content;
-                annotation.label.GetComponent<Image>().color = selected ? selectedLabel : normalLabel;
-                annotation.label.GetComponentInChildren<Text>().color = selected ? new Color(0.03f, 0.07f, 0.11f) : Color.white;
                 if (!placed) { annotation.labelShown = null; continue; }
                 annotation.labelShown = annotation.labelShown.HasValue
                     ? PlanetPanelLayout.Follow(annotation.labelShown.Value, labelRect.center, Time.unscaledDeltaTime)
@@ -502,34 +514,11 @@ namespace SolarSystemAR
             var area = Screen.safeArea;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, area.min, null, out var min);
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, area.max, null, out var max);
-            float bottom = min.y + 24;
-            if (scanUI != null && scanUI.HintRect != null)
-            {
-                var hint = scanUI.HintRect;
-                hint.GetWorldCorners(hintCorners);
-                var hintCanvas = hint.GetComponentInParent<Canvas>();
-                var hintCamera = hintCanvas != null && hintCanvas.renderMode != RenderMode.ScreenSpaceOverlay
-                    ? hintCanvas.worldCamera : null;
-                var screenTop = RectTransformUtility.WorldToScreenPoint(hintCamera, hintCorners[2]);
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screenTop, null, out var hintTop);
-                bottom = Mathf.Max(bottom, hintTop.y + 16);
-            }
-            Rect raw = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
-            bool landscape = LabSkin.TouchScale(raw) > 1f;
-            float inset = landscape ? raw.height * .04f : 16f;
-            float top = max.y - (landscape ? raw.height * .13f : 84f);
-            // Convert the actual message/tutorial edge from the 1080 canvas to this 720 canvas.
-            var prompt = scanUI != null ? scanUI.StatusBottom : null;
-            if (prompt != null)
-            {
-                prompt.GetWorldCorners(hintCorners);
-                var root = prompt.GetComponentInParent<Canvas>().rootCanvas;
-                var eye = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
-                var edge = RectTransformUtility.WorldToScreenPoint(eye, hintCorners[0]);
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, edge, null, out var local);
-                top = Mathf.Min(top, local.y - 24f);
-            }
-            return Rect.MinMaxRect(min.x + inset, Mathf.Max(bottom, min.y + inset), max.x - inset, top);
+            Rect raw = Rect.MinMaxRect(min.x,min.y,max.x,max.y);
+            float pad = ScanStyle.Gutter(raw);
+            float bottom = min.y + ScanStyle.Bottom(raw);
+            float top = max.y - pad - 120 * ScanStyle.Scale(raw);
+            return Rect.MinMaxRect(min.x + pad, bottom, max.x - pad, top);
         }
 
         private void AddTapTarget(ScanPlanetContent content)
@@ -539,7 +528,7 @@ namespace SolarSystemAR
             if (tap == null) tap = model.AddComponent<PlanetTapTarget>();
             tap.Initialize(this, content);
             var pinch = model.GetComponent<PlanetPinchScale>();
-            if (pinch != null) pinch.Resized += () => ReportGesture(PlanetGesture.Resize);
+            if (pinch != null) pinch.Owner = this;
             // 给整个可视模型添加一个本地包围盒，土星环、太阳系组合模型也可点击。
             var bounds = new Bounds();
             bool found = false;

@@ -87,7 +87,7 @@ namespace SolarSystemAR
             var free = FreeSpace(safe, planets, PlanetGap);
             foreach (var panel in occupied)
                 if (panel.width > 0 && panel.height > 0) Subtract(free, Expand(panel, PanelGap));
-            return FindSpace(free, target, new Vector2(180, 48), new Vector2(180, 48), out rect, previousOffset);
+            return FindSpace(free, target, new Vector2(220, 80), new Vector2(180, 64), out rect, previousOffset);
         }
 
         /// 让显示位置平滑地追向布局位置：几像素的追踪抖动被大幅削弱，大幅移动（换边、快速移动设备）仍然跟得紧。

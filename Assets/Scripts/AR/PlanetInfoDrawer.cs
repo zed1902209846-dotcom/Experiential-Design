@@ -13,9 +13,9 @@ namespace SolarSystemAR
     public class PlanetInfoDrawer : MonoBehaviour
     {
         // 抽屉内部的排版单位（未乘平板放大倍数）。
-        private const float PeekHeight = 300f, FullHeight = 620f;
+        private const float PeekHeight = 396f, FullHeight = 742f;
         private const float PhoneMaxWidth = 760f, SideWidth = 660f;
-        private const float HeaderTop = 30f, ChipsTop = 128f, ChipsHeight = 124f, BodyTop = 272f;
+        private const float HeaderTop = 22f, ChipsTop = 128f, ChipsHeight = 154f, BodyTop = 396f;
         private const float Side = 20f;
         // 多张卡牌时，左右各露出相邻卡牌的一条，上面竖排写着那颗星球的名字。
         private const float Peek = 58f, CardGap = 12f;
@@ -23,11 +23,13 @@ namespace SolarSystemAR
         private const float Spring = 170f, Damping = .72f, NudgeDelay = .55f, NudgeSeconds = .9f, NudgeAmount = .16f;
         public const float SwipeThreshold = .18f;   // 拖过一张卡宽度的 18% 就切换
 
-        private static readonly Color Accent = new Color(.32f, .88f, .96f);
-        private static readonly Color SheetFill = new Color(.02f, .05f, .085f, .97f);
-        private static readonly Color ChipFill = new Color(.07f, .13f, .19f, 1f);
-        private static readonly Color Muted = new Color(.72f, .8f, .87f);
-        private static readonly Color Ink = new Color(.03f, .07f, .11f);
+        private static readonly Color Accent = ScanStyle.Teal;
+        private static readonly Color SheetFill = ScanStyle.Paper;
+        private static readonly Color Muted = ScanStyle.Soft;
+        private static readonly Color Ink = ScanStyle.Ink;
+        private static readonly Color[] Chips = { ScanStyle.Vanilla, ScanStyle.Sky, ScanStyle.Lilac };
+        private static readonly string[] EarthIcons = { "Sun", "Water", "Moon" };
+        private static readonly string[] EarthLabels = { "one year", "ocean", "moon" };
 
         private enum Axis { None, Horizontal, Vertical }
 
@@ -38,7 +40,8 @@ namespace SolarSystemAR
             public RectTransform root, inside, body, handle;
             public CanvasGroup bodyGroup;
             public CanvasGroup group;
-            public Text insideLabel, hint;
+            public Text insideLabel, moreLabel;
+            public RectTransform more, story;
             public ScrollRect scroll;
             public readonly List<RectTransform> chips = new List<RectTransform>();
             public float x;          // 实际显示的水平位置（相对抽屉中心）
@@ -54,7 +57,6 @@ namespace SolarSystemAR
         private Font font;
         private PlanetCutaway cutaway;
         private GravityJumpComparison gravityLab;
-        private SunQuizMode quiz;
         private readonly List<Card> cards = new List<Card>();
         private readonly List<Image> dots = new List<Image>();
         private bool expanded, showing, dockLeft;
@@ -77,7 +79,7 @@ namespace SolarSystemAR
 
         private void Awake()
         {
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font = ScanStyle.Body;
             cutaway = GetComponent<PlanetCutaway>();
             var root = new GameObject("PlanetInfoDrawer", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler),
                 typeof(GraphicRaycaster));
@@ -104,7 +106,6 @@ namespace SolarSystemAR
         private void Start()
         {
             gravityLab = GetComponent<GravityJumpComparison>();
-            quiz = GetComponent<SunQuizMode>();
             if (gravityLab != null) gravityLab.RestoreRequested += RequestClose;
         }
 
@@ -222,28 +223,29 @@ namespace SolarSystemAR
             }
 
             Rect safe = SafeRect();
-            scale = LabSkin.TouchScale(safe);
-            bool landscape = scale > 1f;
+            bool landscape = ScanStyle.Wide(safe);
+            float pad = ScanStyle.Gutter(safe);
+            float bottom = safe.yMin + ScanStyle.Bottom(safe);
+            float top = safe.yMax - pad - 120 * ScanStyle.Scale(safe);
+            safe = Rect.MinMaxRect(safe.xMin + pad, bottom, safe.xMax - pad, top);
+            scale = 1;
             if (landscape)
             {
-                // Keep enough local room for the three facts and the cutaway/close actions.
                 width = cards.Count > 1 ? SideWidth : 588f;
-                scale = Mathf.Min(scale, safe.width * .34f / width);
-                safe = LabSkin.LandscapeContent(safe);
+                scale = Mathf.Min(1.4f, safe.width * .37f / width);
             }
-            else
-            {
-                safe = Rect.MinMaxRect(safe.xMin + 12, safe.yMin + 12, safe.xMax - 12, safe.yMax - 200);
-                width = Mathf.Min(PhoneMaxWidth, safe.width);
-            }
-            float bottom = BottomEdge(safe);
-            float maxHeight = (safe.yMax - bottom) / scale;
-            float goal = Mathf.Min(expanded ? FullHeight : PeekHeight, maxHeight);
+            else width = Mathf.Min(safe.width < 830 ? PhoneMaxWidth : 1100, safe.width);
+            bool diagram = cards.Count == 1 && cards[0].story != null;
+            bool beside = diagram && !landscape && width >= 830;
+            float extra = diagram && landscape && !expanded ? 140 : 0;
+            float maxHeight = safe.height / scale;
+            float goal = Mathf.Min(expanded ? FullHeight : PeekHeight + extra, maxHeight);
             height = Mathf.Lerp(height, goal, 1f - Mathf.Exp(-14f * dt));
             if (Mathf.Abs(height - goal) < .5f) height = goal;
 
             float x = landscape ? (dockLeft ? safe.xMin : safe.xMax - width * scale)
                 : safe.center.x - width * scale * .5f;
+            if (landscape) bottom += Mathf.Max(0,(safe.height-height*scale)*.5f);
             float eased = 1f - (1f - appear) * (1f - appear);
             float slide = (1f - eased) * (height * scale + 40f);
             sheet.localScale = Vector3.one * scale;
@@ -251,13 +253,13 @@ namespace SolarSystemAR
             sheet.anchoredPosition = new Vector2(x, bottom - slide);
             ScreenRect = new Rect(x, bottom, width * scale, height * scale * eased);
 
-            LayoutDeck(dt);
+            LayoutDeck(dt,extra,beside);
         }
 
         private float CardWidth() => cards.Count > 1 ? width - 2f * (Peek + CardGap) : width;
         private float Pitch() => CardWidth() + CardGap;
 
-        private void LayoutDeck(float dt)
+        private void LayoutDeck(float dt, float extra, bool beside)
         {
             if (!swiping)
             {
@@ -270,7 +272,7 @@ namespace SolarSystemAR
             position = Mathf.Clamp(position, -.35f, cards.Count - .65f);
             float shown = position + Nudge(dt);
             float cardWidth = CardWidth(), pitch = Pitch();
-            float reveal = Mathf.InverseLerp(PeekHeight, FullHeight, height);
+            float reveal = expanded ? Mathf.InverseLerp(PeekHeight, PeekHeight+120, height) : 0;
             int active = Mathf.Clamp(Mathf.RoundToInt(position), 0, Mathf.Max(0, cards.Count - 1));
 
             for (int i = 0; i < cards.Count; i++)
@@ -293,7 +295,7 @@ namespace SolarSystemAR
                 // 滑到一半时两张卡的内容都还看得清；完全退到旁边才只剩名字条。
                 card.face.alpha = 1f - Mathf.Clamp01((distance - .3f) / .6f);
                 float edgeAlpha = Mathf.Clamp01((distance - .55f) / .4f);
-                card.ring.color = new Color(Accent.r, Accent.g, Accent.b, Mathf.Lerp(.55f, .95f, distance));
+                card.ring.color = Color.Lerp(ScanStyle.Vanilla, ScanStyle.Mint, distance);
                 // 右边的卡牌露出左边缘，左边的卡牌露出右边缘：在露出的那一条上写名字。
                 card.edgeLeftGroup.alpha = offset > 0 ? edgeAlpha : 0f;
                 card.edgeRightGroup.alpha = offset < 0 ? edgeAlpha : 0f;
@@ -301,23 +303,36 @@ namespace SolarSystemAR
                 // 旁边的卡牌只能点一下翻过来，里面的按钮不响应。
                 card.group.interactable = i == active;
 
-                LayoutChips(card, cardWidth);
+                float storyWidth = beside ? cardWidth*.36f : 0;
+                if (card.story != null)
+                {
+                    card.story.gameObject.SetActive(beside || extra > 0);
+                    if (beside) Top(card.story,Side,ChipsTop,cardWidth-storyWidth+6,ChipsHeight);
+                    else Top(card.story,Side,ChipsTop,Side,126);
+                }
+                LayoutChips(card,cardWidth,extra,storyWidth);
+                float actionY = -340-extra;
+                float buttonW = (cardWidth-2*Side-14)/2;
+                if (card.inside != null)
+                {
+                    LayoutAction(card.inside, Side+buttonW/2, actionY, buttonW);
+                    LayoutAction(card.more, cardWidth-Side-buttonW/2, actionY, buttonW);
+                }
+                else LayoutAction(card.more,cardWidth/2,actionY,cardWidth-2*Side);
+                card.moreLabel.text = expanded ? "Show less" : "More facts";
                 // 收起时正文完全隐藏；多张卡牌时顶部用页码圆点代替把手。
                 card.bodyGroup.alpha = reveal;
                 card.bodyGroup.blocksRaycasts = reveal > .5f;
                 card.handle.gameObject.SetActive(cards.Count < 2);
-                card.hint.color = new Color(Muted.r, Muted.g, Muted.b, 1f - reveal);
-                card.hint.text = cards.Count > 1 ? "◀  Swipe for other planets   ·   Swipe up for more  ▲"
-                    : "▲  Swipe up for more";
                 if (card.insideLabel != null)
-                    card.insideLabel.text = cutaway != null && cutaway.IsOpen(card.content) ? "SURFACE" : "SEE INSIDE";
+                    card.insideLabel.text = cutaway != null && cutaway.IsOpen(card.content) ? "Surface" : "See inside";
             }
 
             dotsRow.gameObject.SetActive(cards.Count > 1);
             for (int i = 0; i < dots.Count; i++)
             {
                 dots[i].rectTransform.anchoredPosition = new Vector2((i - (dots.Count - 1) * .5f) * 22f, 0);
-                dots[i].color = i == active ? Accent : new Color(1, 1, 1, .35f);
+                dots[i].color = i == active ? Accent : ScanStyle.Lilac;
                 dots[i].rectTransform.sizeDelta = Vector2.one * (i == active ? 12f : 9f);
             }
         }
@@ -335,35 +350,28 @@ namespace SolarSystemAR
             return direction * NudgeAmount * Mathf.Sin(t * Mathf.PI) * (1f - t * .3f);
         }
 
-        private static void LayoutChips(Card card, float cardWidth)
+        private static void LayoutAction(RectTransform button,float x,float y,float w)
+        {
+            button.anchorMin = button.anchorMax = new Vector2(0,1);
+            ScanStyle.Place(button,x,y,w,78);
+            var icon = (RectTransform)button.GetChild(0);
+            var text = (RectTransform)button.GetChild(1);
+            float contentWidth = Mathf.Min(266, w);
+            icon.anchoredPosition = new Vector2(-contentWidth/2 + 35,0);
+            text.sizeDelta = new Vector2(contentWidth-66,74);
+        }
+
+        private static void LayoutChips(Card card, float cardWidth, float extra, float indent)
         {
             int shown = card.chips.Count;
             if (shown == 0) return;
             const float gap = 12f;
-            float chipWidth = (cardWidth - Side * 2f - gap * (shown - 1)) / shown;
+            float chipWidth = (cardWidth - indent - Side * 2f - gap * (shown - 1)) / shown;
             for (int i = 0; i < shown; i++)
             {
                 card.chips[i].sizeDelta = new Vector2(chipWidth, ChipsHeight);
-                card.chips[i].anchoredPosition = new Vector2(Side + i * (chipWidth + gap), -ChipsTop);
+                card.chips[i].anchoredPosition = new Vector2(indent + Side + i * (chipWidth + gap), -ChipsTop-extra);
             }
-        }
-
-        /// 抽屉底边：避开谜题模式（以及没有收起时的行星实验室）占用的底部区域。
-        private float BottomEdge(Rect safe)
-        {
-            float bottom = safe.yMin;
-            if (gravityLab != null && gravityLab.enabled && !gravityLab.Minimized)
-                bottom = Raise(bottom, safe, gravityLab.ScreenExclusions);
-            if (quiz != null) bottom = Raise(bottom, safe, quiz.ScreenExclusions);
-            return bottom;
-        }
-
-        private static float Raise(float bottom, Rect safe, IReadOnlyList<Rect> rects)
-        {
-            foreach (var rect in rects)
-                if (rect.width > safe.width * .4f && rect.center.y < safe.center.y)
-                    bottom = Mathf.Max(bottom, rect.yMax + 12f);
-            return bottom;
         }
 
         private Rect SafeRect()
@@ -461,14 +469,14 @@ namespace SolarSystemAR
             var fill = card.root.gameObject.AddComponent<Image>();
             fill.sprite = LabSkin.Solid;
             fill.type = Image.Type.Sliced;
-            fill.pixelsPerUnitMultiplier = .9f;
+            fill.pixelsPerUnitMultiplier = .5f;
             fill.color = SheetFill;
             var edgeRect = NewRect("Edge", card.root);
             Stretch(edgeRect);
             var edge = edgeRect.gameObject.AddComponent<Image>();
             edge.sprite = LabSkin.Ring;
             edge.type = Image.Type.Sliced;
-            edge.pixelsPerUnitMultiplier = .9f;
+            edge.pixelsPerUnitMultiplier = .5f;
             edge.color = new Color(Accent.r, Accent.g, Accent.b, .55f);
             edge.raycastTarget = false;
             card.ring = edge;
@@ -493,54 +501,42 @@ namespace SolarSystemAR
             handleImage.sprite = LabSkin.Solid;
             handleImage.type = Image.Type.Sliced;
             handleImage.pixelsPerUnitMultiplier = 8f;
-            handleImage.color = new Color(1, 1, 1, .3f);
+            handleImage.color = ScanStyle.Lilac;
             handleImage.raycastTarget = false;
 
             bool canSeeInside = cutaway != null && cutaway.Supports(info.id);
-            float right = 14 + 64 + 12 + (canSeeInside ? 190 + 12 : 0);
-            var title = NewText("Title", faceRect, info.id == "solarsystem" ? "SOLAR SYSTEM" : info.display.ToUpperInvariant(),
-                40, Color.white, FontStyle.Bold);
+            var title = NewText("Title",faceRect,info.id == "solarsystem" ? "Solar System" : info.display,
+                48,Ink,FontStyle.Bold);
             title.resizeTextForBestFit = true;
-            title.resizeTextMinSize = 24;
-            title.resizeTextMaxSize = 40;
-            Top(title.rectTransform, 24, HeaderTop + 6, right, 50);
-            var tagline = NewText("Tagline", faceRect, info.tagline, 24, Accent, FontStyle.Normal);
+            title.resizeTextMinSize = 28;
+            title.resizeTextMaxSize = 48;
+            Top(title.rectTransform,26,HeaderTop,126,67);
+            var tagline = NewText("Tagline",faceRect,info.tagline,26,Muted,FontStyle.Normal);
             tagline.resizeTextForBestFit = true;
-            tagline.resizeTextMinSize = 16;
-            tagline.resizeTextMaxSize = 24;
-            Top(tagline.rectTransform, 24, HeaderTop + 56, right, 32);
-
-            var close = NewRect("Close", faceRect);
+            tagline.resizeTextMinSize = 19;
+            tagline.resizeTextMaxSize = 26;
+            Top(tagline.rectTransform,26,HeaderTop+55,116,40);
+            var close = ScanStyle.Action(faceRect,"Close",null,ScanStyle.Lilac,RequestClose,84,84).rectTransform;
             close.anchorMin = close.anchorMax = Vector2.one;
-            close.pivot = Vector2.one;
-            close.sizeDelta = new Vector2(64, 64);
-            close.anchoredPosition = new Vector2(-14, -HeaderTop - 6);
-            var closeImage = close.gameObject.AddComponent<Image>();
-            closeImage.sprite = LabSkin.Circle;
-            closeImage.color = new Color(1, 1, 1, .1f);
-            close.gameObject.AddComponent<Button>().onClick.AddListener(RequestClose);
-            var cross = NewText("X", close, "×", 44, Color.white, FontStyle.Normal);
-            cross.alignment = TextAnchor.MiddleCenter;
-            Stretch(cross.rectTransform);
-
+            close.anchoredPosition = new Vector2(-64,-68);
             if (canSeeInside)
             {
-                card.inside = NewRect("SeeInside", faceRect);
-                card.inside.anchorMin = card.inside.anchorMax = Vector2.one;
-                card.inside.pivot = Vector2.one;
-                card.inside.sizeDelta = new Vector2(190, 58);
-                card.inside.anchoredPosition = new Vector2(-14 - 64 - 12, -HeaderTop - 9);
-                var insideImage = card.inside.gameObject.AddComponent<Image>();
-                insideImage.sprite = LabSkin.Solid;
-                insideImage.type = Image.Type.Sliced;
-                insideImage.pixelsPerUnitMultiplier = 1.4f;
-                insideImage.color = Accent;
-                var insideButton = card.inside.gameObject.AddComponent<Button>();
-                insideButton.targetGraphic = insideImage;
-                insideButton.onClick.AddListener(() => { if (cutaway != null) cutaway.Toggle(content, info.id); });
-                card.insideLabel = NewText("Label", card.inside, "SEE INSIDE", 24, Ink, FontStyle.Bold);
-                card.insideLabel.alignment = TextAnchor.MiddleCenter;
-                Stretch(card.insideLabel.rectTransform);
+                card.inside = ScanStyle.Action(faceRect,"Inside","See inside",ScanStyle.Mint,
+                    () => cutaway.Toggle(content, info.id),252,78,28).rectTransform;
+                card.insideLabel = card.inside.GetComponentInChildren<Text>();
+            }
+            card.more = ScanStyle.Action(faceRect,"Facts","More facts",ScanStyle.Lilac,
+                () => expanded = !expanded,252,78,28).rectTransform;
+            card.moreLabel = card.more.GetComponentInChildren<Text>();
+            if (info.id == "earth")
+            {
+                card.story = NewRect("Orbit",faceRect);
+                ScanStyle.Fill(card.story,new Color32(226,247,237,255),26).raycastTarget = false;
+                var art = ScanStyle.Icon(card.story,"EarthOrder",70).rectTransform;
+                art.sizeDelta = new Vector2(260,65);
+                art.anchoredPosition = new Vector2(0,20);
+                var order = ScanStyle.Copy(card.story,"3rd from the Sun",26,true);
+                ScanStyle.Place(order.rectTransform,0,-34,250,42);
             }
 
             foreach (var highlight in PlanetHighlights.Get(info.id))
@@ -551,30 +547,26 @@ namespace SolarSystemAR
                 var chipImage = chip.gameObject.AddComponent<Image>();
                 chipImage.sprite = LabSkin.Solid;
                 chipImage.type = Image.Type.Sliced;
-                chipImage.pixelsPerUnitMultiplier = 1.3f;
-                chipImage.color = ChipFill;
+                chipImage.pixelsPerUnitMultiplier = .8f;
+                int index = card.chips.Count;
+                chipImage.color = Chips[index];
+                bool earth = info.id == "earth";
+                if (earth) ScanStyle.Icon(chip,EarthIcons[index],48,0,46);
                 chipImage.raycastTarget = false;
-                var value = NewText("Value", chip, highlight.value, 40, Color.white, FontStyle.Bold);
+                var value = NewText("Value", chip, highlight.value, 40, Ink, FontStyle.Bold);
                 value.alignment = TextAnchor.MiddleCenter;
                 value.resizeTextForBestFit = true;
                 value.resizeTextMinSize = 22;
                 value.resizeTextMaxSize = 40;
-                Top(value.rectTransform, 8, 12, 8, 52);
-                var label = NewText("Label", chip, highlight.label, 20, Muted, FontStyle.Normal);
+                Top(value.rectTransform, 5, earth ? 52 : 10, 5, 55);
+                var label = NewText("Label", chip, earth ? EarthLabels[index] : highlight.label, 23, Muted, FontStyle.Normal);
                 label.alignment = TextAnchor.UpperCenter;
                 label.resizeTextForBestFit = true;
                 label.resizeTextMinSize = 15;
-                label.resizeTextMaxSize = 20;
-                Top(label.rectTransform, 8, 66, 8, 52);
+                label.resizeTextMaxSize = 23;
+                Top(label.rectTransform, 6, earth ? 104 : 66, 6, earth ? 43 : 80);
                 card.chips.Add(chip);
             }
-
-            card.hint = NewText("MoreHint", faceRect, "", 19, Muted, FontStyle.Normal);
-            card.hint.alignment = TextAnchor.MiddleCenter;
-            card.hint.resizeTextForBestFit = true;
-            card.hint.resizeTextMinSize = 14;
-            card.hint.resizeTextMaxSize = 19;
-            Top(card.hint.rectTransform, 12, ChipsTop + ChipsHeight + 6, 12, 30);
 
             BuildBody(card, relay);
             card.edgeLeft.SetAsLastSibling();
@@ -622,7 +614,7 @@ namespace SolarSystemAR
             {
                 var heading = NewText("Heading", content, section.Key, 22, Accent, FontStyle.Bold);
                 heading.verticalOverflow = VerticalWrapMode.Overflow;
-                var text = NewText("Text", content, section.Value, 27, new Color(.92f, .96f, .99f), FontStyle.Normal);
+                var text = NewText("Text", content, section.Value, 27, Ink, FontStyle.Normal);
                 text.supportRichText = true;
                 text.lineSpacing = 1.12f;
                 text.alignment = TextAnchor.UpperLeft;
@@ -646,7 +638,7 @@ namespace SolarSystemAR
                 {
                     if (string.IsNullOrEmpty(values[i])) continue;
                     if (facts.Length > 0) facts.Append('\n');
-                    facts.Append("<color=#B8CCDD>").Append(labels[i]).Append(":</color>  <b>").Append(values[i]).Append("</b>");
+                    facts.Append("<color=#45556E>").Append(labels[i]).Append(":</color>  <b>").Append(values[i]).Append("</b>");
                 }
                 if (facts.Length > 0) list.Add(new KeyValuePair<string, string>("KEY FACTS", facts.ToString()));
             }
@@ -709,11 +701,11 @@ namespace SolarSystemAR
         private Text NewText(string name, Transform parent, string value, int size, Color color, FontStyle style)
         {
             var text = NewRect(name, parent).gameObject.AddComponent<Text>();
-            text.font = font;
+            text.font = style == FontStyle.Bold ? ScanStyle.Title : font;
             text.text = value;
             text.fontSize = size;
             text.color = color;
-            text.fontStyle = style;
+            text.fontStyle = FontStyle.Normal;
             text.alignment = TextAnchor.MiddleLeft;
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
             text.verticalOverflow = VerticalWrapMode.Truncate;

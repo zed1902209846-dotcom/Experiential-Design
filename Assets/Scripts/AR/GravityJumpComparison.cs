@@ -70,16 +70,16 @@ namespace SolarSystemAR
         // 较大的一颗同时放大一些，小的那颗按真实比例缩小后才不至于小得看不见。
         private const float LargerGrowth = 1.6f;
 
-        private static readonly Color Cyan = new Color(.3f, .9f, 1f);
-        private static readonly Color Gold = new Color(1f, .8f, .25f);
-        private static readonly Color Green = new Color(.45f, 1f, .62f);
-        private static readonly Color Amber = new Color(1f, .68f, .3f);
-        private static readonly Color Ink = new Color(.03f, .07f, .11f);
-        private static readonly Color PanelFill = new Color(.035f, .065f, .105f, .95f);
-        private static readonly Color CardFill = new Color(.09f, .17f, .24f);
-        private static readonly Color CardSelected = new Color(.12f, .29f, .37f);
-        private static readonly Color Muted = new Color(.13f, .2f, .27f);
-        private static readonly Color SoftText = new Color(.72f, .83f, .9f);
+        private static readonly Color Cyan = ScanStyle.Mint;
+        private static readonly Color Gold = ScanStyle.Honey;
+        private static readonly Color Green = new Color32(23,113,81,255);
+        private static readonly Color Amber = new Color32(174,87,25,255);
+        private static readonly Color Ink = ScanStyle.Ink;
+        private static readonly Color PanelFill = ScanStyle.Paper;
+        private static readonly Color CardFill = ScanStyle.Sky;
+        private static readonly Color CardSelected = ScanStyle.Vanilla;
+        private static readonly Color Muted = ScanStyle.Lilac;
+        private static readonly Color SoftText = ScanStyle.Purple;
 
         public bool IsJumping => round.Phase == GravityGuessPhase.Jumping;
         public GravityGuessPhase Phase => round.Phase;
@@ -91,6 +91,7 @@ namespace SolarSystemAR
 
         /// 资料抽屉打开时实验室收成左上角的小按钮，点它就关掉抽屉、把实验室放回来。
         public bool Minimized { get; set; }
+        public Rect ToolArea { get; private set; }
         public event System.Action RestoreRequested;
         private Card restore;
         private SunQuizMode quiz;
@@ -98,7 +99,7 @@ namespace SolarSystemAR
         private void Awake()
         {
             figureMaterial = Resources.Load<Material>("UI/GravityStickFigure");
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font = ScanStyle.Title;
             BuildUI();
         }
 
@@ -270,6 +271,7 @@ namespace SolarSystemAR
             Rect safe = SafeRect();
             bool ready = PairReady() && safe.width > 0 && safe.height > 0;
             bool visible = ready && !Minimized;
+            ToolArea = Rect.zero;
             dock.gameObject.SetActive(visible);
             LayoutRestore(safe, ready && Minimized);
             if (!visible)
@@ -278,7 +280,11 @@ namespace SolarSystemAR
                 figureB?.Hide();
                 return;
             }
-            LayoutDock(safe);
+            var area = ScanStyle.ComparisonArea(ScanStyle.Safe(canvasRect), out var tools);
+            LayoutDock(area);
+            if (tools.Overlaps(dockPlacement)) tools.y = dockPlacement.yMax + 16f;
+            ToolArea = tools;
+            exclusions.Add(tools);
             exclusions.Add(dockPlacement);
 
             var camera = Camera.main;
@@ -419,7 +425,7 @@ namespace SolarSystemAR
             bool tie = round.Answer == GravityGuess.Same;
             prompt.text = result ? MuseumLabCopy.Result(experiment, winner, tie)
                 : IsJumping ? MuseumLabCopy.Observing(experiment) : MuseumLabCopy.Question(experiment);
-            prompt.color = result ? Green : Cyan;
+            prompt.color = result ? Green : Ink;
             facts.text = result ? (round.IsCorrect ? "Correct prediction" : "Compare the results.") : "";
             note.text = MuseumLabCopy.Explanation(experiment, Phase, winner, tie,
                 PlanetGravity.IsGiant(first.info.id) || PlanetGravity.IsGiant(second.info.id),
@@ -484,11 +490,11 @@ namespace SolarSystemAR
             layoutShowsResult = result;
 
             bool wide = safe.width >= 880f;
-            bool landscape = safe.width >= safe.height * 1.12f;
+            bool landscape = ScanStyle.Wide(safe);
             float width = Mathf.Min(safe.width, landscape ? 1520f : wide ? 1040f : 720f);
-            bool inlineQuestion = landscape && width >= 1240f;
-            float touchHeight = landscape ? 152f : wide ? 84f : 96f;
-            float textScale = landscape ? 1.6f : 1f;
+            bool inlineQuestion = landscape && wide;
+            float textScale = landscape ? Mathf.Clamp(width / 950f, 1f, 1.6f) : 1f;
+            float touchHeight = landscape ? 95f * textScale : wide ? 84f : 96f;
             const float side = 16f;
             const float gap = 10f;
 
@@ -584,7 +590,7 @@ namespace SolarSystemAR
             var image = rect.gameObject.AddComponent<Image>();
             image.sprite = sprite;
             image.type = Image.Type.Sliced;
-            image.pixelsPerUnitMultiplier = cornerScale; // 越大圆角越小
+            image.pixelsPerUnitMultiplier = cornerScale * .65f; // 越大圆角越小
             image.color = color;
             image.raycastTarget = raycast;
             return image;
@@ -596,7 +602,7 @@ namespace SolarSystemAR
             text.font = font;
             text.text = value;
             text.fontSize = size;
-            text.fontStyle = FontStyle.Bold;
+            text.fontStyle = FontStyle.Normal;
             text.color = color;
             text.raycastTarget = false;
             text.alignment = TextAnchor.MiddleCenter;
@@ -634,7 +640,7 @@ namespace SolarSystemAR
             card.ring = Rounded(ringRect, LabSkin.Ring, accent, cornerScale, false);
             card.ring.enabled = false;
 
-            card.label = Label("Label", rect, value, size, accent);
+            card.label = Label("Label", rect, value, size, Ink);
             Stretch(card.label.rectTransform, 6);
 
             card.track = NewRect("Track", rect);
@@ -642,7 +648,7 @@ namespace SolarSystemAR
             card.track.anchorMax = new Vector2(1, 0);
             card.track.offsetMin = new Vector2(12, 7);
             card.track.offsetMax = new Vector2(-12, 13);
-            Rounded(card.track, LabSkin.Solid, new Color(1, 1, 1, .12f), 4f, false);
+            Rounded(card.track, LabSkin.Solid, ScanStyle.Paper, 4f, false);
             card.bar = NewRect("Bar", card.track);
             card.bar.anchorMin = Vector2.zero;
             card.bar.anchorMax = new Vector2(0, 1);
@@ -687,10 +693,10 @@ namespace SolarSystemAR
             cycleA = NewCard("CycleFirst", dock, "<", 30, Cyan, 1.6f, () => Cycle(true)).button;
             cycleB = NewCard("CycleSecond", dock, ">", 30, Gold, 1.6f, () => Cycle(false)).button;
 
-            facts = Label("Result", dock, "", 24, Color.white);
+            facts = Label("Result", dock, "", 24, Ink);
             facts.gameObject.SetActive(false);
             note = Label("ScienceNote", dock, "", 23, SoftText);
-            note.fontStyle = FontStyle.Normal;
+            note.font = ScanStyle.Body;
 
             var primary = NewCard("RunExperiment", dock, "Start jump", 30, Color.white, 1.1f, PrimaryAction);
             action = primary.button;
@@ -701,7 +707,7 @@ namespace SolarSystemAR
             endExperience = exit.button;
             endLabel = exit.label;
 
-            restore = NewCard("RestoreLab", canvasRect, "PLANET LAB  ▸", 26, Cyan, 1.4f,
+            restore = NewCard("RestoreLab", canvasRect, "Planet Lab", 26, Cyan, 1.4f,
                 () => RestoreRequested?.Invoke());
             restore.ring.enabled = true;
             restore.button.gameObject.SetActive(false);
@@ -721,9 +727,14 @@ namespace SolarSystemAR
             rect.pivot = new Vector2(0, .5f);
             rect.sizeDelta = new Vector2(250, 64);
             rect.localScale = Vector3.one * scale;
-            // 和 EXPLORE | QUIZ 切换按钮同一行，放在左边。
+            // Keep the lab shortcut below the top navigation.
             var toggle = quiz != null ? quiz.ToggleRect : Rect.zero;
-            float y = toggle.height > 0 ? toggle.center.y : safe.yMax - 140f;
+            float y = toggle.height > 0 ? toggle.yMin - 48f * scale : safe.yMax - 180f;
+            if (toggle.xMin > safe.xMin + 410f * scale)
+            {
+                safe.xMin += 144f*scale;
+                y = toggle.center.y;
+            }
             rect.anchoredPosition = new Vector2(safe.xMin, y);
             exclusions.Add(new Rect(safe.xMin, y - 32 * scale, 250 * scale, 64 * scale));
         }
@@ -739,7 +750,7 @@ namespace SolarSystemAR
         }
 
         private void OnEnable() { if (first != null && second != null) RebuildPair(); }
-        private void OnDisable() { ClearFigures(); if (dock != null) dock.gameObject.SetActive(false); }
+        private void OnDisable() { ToolArea = Rect.zero; ClearFigures(); if (dock != null) dock.gameObject.SetActive(false); }
         private void OnDestroy()
         {
             ClearFigures();

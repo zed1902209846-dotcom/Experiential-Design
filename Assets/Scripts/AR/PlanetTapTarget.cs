@@ -4,20 +4,46 @@ using UnityEngine.InputSystem;
 
 namespace SolarSystemAR
 {
-    /// 普通拖动旋转，长按拖动在扫描锚点附近移动；拖动、长按和捏合不当作点击。
+    /// 拖动时锁定 Move 或 Spin。捏合结束后不恢复单指拖动。
     public class PlanetTapTarget : MonoBehaviour, IPointerDownHandler, IPointerUpHandler,
         IPointerClickHandler, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
         [SerializeField, Min(0f)] private float degreesPerScreen = 360f;
-        [SerializeField, Min(0.1f)] private float moveHoldSeconds = 0.5f;
+        private const float ReturnDuration = .36f;
+        private Vector3 returnStart;
+        private float returnTime;
+        private bool returning;
+        public Vector3 HomePosition => ToWorldPoint(anchorLocalPosition);
+        public bool IsDragging => pressed && dragged;
+        public ScanPlanetContent Planet => content;
+        public float LastMoved { get; private set; }
+        public bool Displaced => isActiveAndEnabled && !returning &&
+            (transform.position - ToWorldPoint(anchorLocalPosition)).sqrMagnitude > .001f * .001f;
+
+        // Keep the endpoint local: the printed card can move during the animation.
+        public void ReturnToCard()
+        {
+            if (!Displaced) return;
+            CancelRotation();
+            pressed = false;
+            returning = true;
+            returnStart = transform.localPosition;
+            returnTime = 0;
+        }
+
+        private void AdvanceReturn(float dt)
+        {
+            returnTime += dt;
+            float t = Mathf.Clamp01(returnTime / ReturnDuration);
+            transform.localPosition = Vector3.Lerp(returnStart, anchorLocalPosition, 1 - Mathf.Pow(1 - t, 3));
+            if (t >= 1) returning = false;
+        }
         [SerializeField, Min(0f)] private float moveRadius = 0.1f;
         private Vector3 anchorLocalPosition;
         private Vector3 planeLocalPoint;
         private Vector3 planeLocalNormal;
         private Vector3 grabLocalOffset;
         private bool moving;
-        private Vector3 dragStart;
-        private bool moveReported;
         private bool movePlaneReady;
         private PlanetAnnotations annotations;
         private ScanPlanetContent content;
@@ -69,7 +95,8 @@ namespace SolarSystemAR
         private void Update()
         {
             // 加入第二根手指后，本次按压不再恢复单指旋转，避免缩放结束时跳动。
-            if (pressed && TouchCount() > 1) CancelRotation();
+            if (pressed && (TouchCount() > 1 || (annotations != null && annotations.InputBlocked))) CancelRotation();
+            if (returning) AdvanceReturn(Time.unscaledDeltaTime);
         }
 
         public void Initialize(PlanetAnnotations owner, ScanPlanetContent planet)
@@ -80,6 +107,7 @@ namespace SolarSystemAR
 
         public void OnPointerDown(PointerEventData eventData)
         {
+            if (returning || (annotations != null && annotations.InputBlocked)) { cancelled = true; return; }
             if (annotations != null) annotations.PointerDown(eventData.pointerId);
             if (eventData.button != PointerEventData.InputButton.Left) return;
             if (pressed)
@@ -126,9 +154,8 @@ namespace SolarSystemAR
             if (TouchCount() > 1) CancelRotation();
             if (cancelled) return;
             // 手势开始时固定模式，旋转过程中停顿不会突然切换为移动。
-            moving = movePlaneReady && Time.unscaledTime - pressTime >= moveHoldSeconds;
-            dragStart = transform.position;
-            moveReported = false;
+            moving = annotations == null || !annotations.SpinMode;
+            if (moving && !movePlaneReady) { CancelRotation(); return; }
             var spin = GetComponent<SelfRotation>();
             if (spin != null && spin.enabled)
             {
@@ -140,6 +167,7 @@ namespace SolarSystemAR
         public void OnDrag(PointerEventData eventData)
         {
             if (!pressed || !dragged || eventData.pointerId != pointerId || cancelled) return;
+            if (annotations != null && annotations.InputBlocked) { CancelRotation(); return; }
             if (TouchCount() > 1) { CancelRotation(); return; }
             if (moving)
             {
@@ -148,11 +176,7 @@ namespace SolarSystemAR
                     var desired = ToWorldPoint(ToLocalPoint(hit) + grabLocalOffset);
                     var anchor = ToWorldPoint(anchorLocalPosition);
                     transform.position = anchor + Vector3.ClampMagnitude(desired - anchor, moveRadius);
-                    if (!moveReported && (transform.position - dragStart).sqrMagnitude >= .003f * .003f)
-                    {
-                        moveReported = true;
-                        if (annotations != null) annotations.ReportGesture(PlanetGesture.Move);
-                    }
+                    LastMoved = Time.unscaledTime;
                 }
                 return;
             }
@@ -183,6 +207,8 @@ namespace SolarSystemAR
 
         private void OnDisable()
         {
+            if (returning) transform.localPosition = anchorLocalPosition;
+            returning = false;
             if (annotations != null) annotations.PointerUp(pointerId);
             pressed = false;
             cancelled = true;
@@ -193,7 +219,7 @@ namespace SolarSystemAR
         {
             if (annotations == null || dragged || cancelled || TouchCount() > 1 ||
                 eventData.button != PointerEventData.InputButton.Left ||
-                eventData.pointerId != pointerId || eventData.dragging || Time.unscaledTime - pressTime >= Mathf.Min(0.6f, moveHoldSeconds)) return;
+                eventData.pointerId != pointerId || eventData.dragging || Time.unscaledTime - pressTime >= 0.6f) return;
             float threshold = Mathf.Max(12f, Screen.dpi > 0 ? Screen.dpi * 0.08f : 12f);
             if (Vector2.Distance(pressPosition, eventData.position) > threshold) return;
             if (annotations.CanOpenFromTap) annotations.Show(content);

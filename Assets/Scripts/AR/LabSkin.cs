@@ -5,9 +5,11 @@ namespace SolarSystemAR
     /// 实验面板用的圆角底板和描边：运行时生成九宫格图，不依赖额外的美术资源。
     public static class LabSkin
     {
-        private const int Size = 64;
-        private const float Radius = 20f;
-        private const float RingThickness = 3f;
+        // Double the sample density while keeping sliced borders the same size on the canvas.
+        private const int Density = 2;
+        private const int Size = 64 * Density;
+        private const float Radius = 20f * Density;
+        private const float RingThickness = 3f * Density;
         private static Sprite solid, ring, circle;
 
         public static Sprite Solid { get { if (solid == null) solid = Build(false); return solid; } }
@@ -53,8 +55,8 @@ namespace SolarSystemAR
             }
             texture.SetPixels32(pixels);
             texture.Apply(false, true);
-            float border = Radius + 4f;
-            var sprite = Sprite.Create(texture, new Rect(0, 0, Size, Size), new Vector2(0.5f, 0.5f), 100f, 0,
+            float border = Radius + 4f * Density;
+            var sprite = Sprite.Create(texture, new Rect(0, 0, Size, Size), new Vector2(0.5f, 0.5f), 100f * Density, 0,
                 SpriteMeshType.FullRect, new Vector4(border, border, border, border));
             sprite.hideFlags = HideFlags.HideAndDontSave;
             return sprite;
@@ -62,7 +64,7 @@ namespace SolarSystemAR
 
         private static Sprite BuildCircle()
         {
-            const int size = 128;
+            const int size = 256;
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
             {
                 wrapMode = TextureWrapMode.Clamp,

@@ -2337,10 +2337,7 @@ MonoBehaviour:
   statusText: {fileID: 417335255}
   scanFrame: {fileID: 796636661}
   hintLabel: {fileID: 47898107}
-  foundHint: 'Tap: details | Drag: rotate
-
-    Hold 0.5s + drag: move | Pinch on
-    planet: resize'
+  foundHint: Tap for facts. Drag to move. Select Spin to turn.
   sunHint: 'The Sun card is the light!
 
     Move a planet around it to make day and

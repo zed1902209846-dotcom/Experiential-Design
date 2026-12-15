@@ -134,7 +134,7 @@ namespace SolarSystemAR.Tests
             var panels = new List<Rect>();
             PlanetPanelLayout.Arrange(Safe, new[] { planet }, new[] { planet }, panels);
             Assert.IsTrue(PlanetPanelLayout.PlaceLabel(Safe, planet, new[] { planet }, panels, out Rect label));
-            Assert.AreEqual(new Vector2(180, 48), label.size);
+            Assert.AreEqual(new Vector2(220, 80), label.size);
             Assert.IsFalse(label.Overlaps(planet));
             Assert.IsFalse(label.Overlaps(panels[0]));
             AssertInside(Safe, label);

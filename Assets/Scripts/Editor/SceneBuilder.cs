@@ -96,20 +96,17 @@ namespace SolarSystemAR.EditorBuildScripts
             var root = canvas.transform;
             Splash(root);
 
-            var startGo = Box("StartButton", root, 0, 0, 168, 168);
-            var icon = startGo.AddComponent<ScanEntryIcon>();
+            var startGo = Box("StartButton", root, 0, -777, 886, 186);
+            var face = startGo.AddComponent<Image>();
+            face.color = Color.clear;
             var startBtn = startGo.AddComponent<Button>();
-            startBtn.targetGraphic = icon;
-            var colors = startBtn.colors;
-            colors.highlightedColor = Color.white;
-            colors.pressedColor = new Color(.65f,.8f,.9f);
-            colors.fadeDuration = .1f;
-            startBtn.colors = colors;
+            startBtn.targetGraphic = face;
+            Object.FindFirstObjectByType<EventSystem>().firstSelectedGameObject = startGo;
             var menuGo = NewUI("MainMenuRoot", root);
             var menuCtrl = menuGo.AddComponent<MainMenuController>();
             AddClick(startBtn, menuCtrl.StartExploration);
             menuGo.AddComponent<MainMenuPresentation>().Configure(root.Find("Background").GetComponent<Image>(),startBtn);
-            Camera.main.backgroundColor = new Color(0,.025f,.065f);
+            Camera.main.backgroundColor = MainMenuPresentation.Cream;
 
             Save("MainMenuScene");
         }
@@ -242,16 +239,8 @@ namespace SolarSystemAR.EditorBuildScripts
             var go = NewUI("Background", root);
             FullStretch(go);
             var img = go.AddComponent<Image>();
-            var sp = LoadSprite(SplashPath);
-            if (sp != null)
-            {
-                img.sprite = sp;
-                img.preserveAspect = false;
-                // 填满竖屏：轻微放大裁边
-                var rt = (RectTransform)go.transform;
-                rt.sizeDelta = new Vector2(200, 0);
-            }
-            else img.color = Hex("0B1210");
+            img.sprite = LoadSprite(SplashPath);
+            img.preserveAspect = true;
         }
 
         static GameObject NewUI(string name, Transform parent)

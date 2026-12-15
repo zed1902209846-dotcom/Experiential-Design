@@ -21,17 +21,15 @@ namespace SolarSystemAR
         private const float ForgetSeconds = 1.2f;
         private const float WrongFeedbackSeconds = 2.6f;
         private const float BadgeSeconds = 1.6f;
-        // 场景顶栏（返回键底边）在 720×1280 画布中距顶部约 85 个单位。
-        private const float TopBarHeight = 96f;
 
-        private static readonly Color Cyan = new Color(.3f, .9f, 1f);
-        private static readonly Color Gold = new Color(1f, .8f, .25f);
-        private static readonly Color Green = new Color(.35f, .9f, .5f);
-        private static readonly Color Red = new Color(1f, .36f, .33f);
-        private static readonly Color Ink = new Color(.03f, .07f, .11f);
-        private static readonly Color PanelFill = new Color(.035f, .065f, .105f, .95f);
-        private static readonly Color Muted = new Color(.13f, .2f, .27f);
-        private static readonly Color SoftText = new Color(.72f, .83f, .9f);
+        private static readonly Color Cyan = ScanStyle.Teal;
+        private static readonly Color Gold = new Color32(142,79,20,255);
+        private static readonly Color Green = new Color32(15,109,74,255);
+        private static readonly Color Red = new Color32(167,62,52,255);
+        private static readonly Color Ink = ScanStyle.Ink;
+        private static readonly Color PanelFill = ScanStyle.Paper;
+        private static readonly Color Muted = ScanStyle.Lilac;
+        private static readonly Color SoftText = ScanStyle.Purple;
 
         private readonly SunQuizGame game = new SunQuizGame();
         private readonly HashSet<string> onTable = new HashSet<string>();
@@ -40,9 +38,6 @@ namespace SolarSystemAR
         private readonly HashSet<string> spent = new HashSet<string>();
         private readonly List<string> scratch = new List<string>();
         private readonly List<Rect> exclusions = new List<Rect>();
-        private readonly Vector3[] corners = new Vector3[4];
-        private RectTransform backButton;
-        private bool backButtonMissing;
         private bool sunOnTable;
         private float wrongUntil, badgeStarted = -1f;
         private string holding;
@@ -56,7 +51,7 @@ namespace SolarSystemAR
 
         private void Awake()
         {
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font = ScanStyle.Title;
             circle = LabSkin.Circle;
             BuildUI();
             Refresh();
@@ -95,7 +90,7 @@ namespace SolarSystemAR
             if (Active == on) return;
             Active = on;
             if (on) StartGame();
-            else badgeStarted = -1f;
+            else { badgeStarted = -1f; badge.gameObject.SetActive(false); }
             Refresh();
             ModeChanged?.Invoke(on);
         }
@@ -180,14 +175,13 @@ namespace SolarSystemAR
         {
             exclusions.Clear();
             Rect safe = SafeRect();
-            float scale = LabSkin.TouchScale(safe);
-            bool landscape = scale > 1f;
-            if (landscape) safe = LabSkin.LandscapeContent(safe);
-            else safe = Rect.MinMaxRect(safe.xMin + 16, safe.yMin + 16, safe.xMax - 16, safe.yMax - 16);
+            float scale = ScanStyle.Scale(safe);
+            bool landscape = ScanStyle.Wide(safe);
+            float pad = ScanStyle.Gutter(safe);
+            safe = Rect.MinMaxRect(safe.xMin+pad,safe.yMin+pad,safe.xMax-pad,safe.yMax-pad);
             toggle.localScale = Vector3.one * scale;
-            // Keep the second row on phones. Landscape has room for one navigation row.
-            toggle.anchoredPosition = new Vector2(safe.xMax, landscape ? safe.yMax : TopBarBottom(safe, scale) - 12f * scale);
-            ToggleRect = ScaledRect(toggle, scale, 1f, 1f);
+            toggle.anchoredPosition = new Vector2(safe.center.x,safe.yMax);
+            ToggleRect = ScaledRect(toggle,scale,.5f,1f);
             exclusions.Add(ToggleRect);
             if (!Active) return;
 
@@ -196,26 +190,6 @@ namespace SolarSystemAR
             panel.localScale = Vector3.one * scale;
             panel.anchoredPosition = new Vector2(safe.center.x, safe.yMin + (landscape ? 0f : 12f));
             exclusions.Add(ScaledRect(panel, scale, .5f, 0f));
-        }
-
-        /// 场景顶栏的下边缘（本画布坐标）。场景画布按 1080×1920 适配，在很长的手机上顶栏并不贴着屏幕顶部，
-        /// 所以直接读返回键的实际位置；找不到时按约 96 个单位估算。
-        private float TopBarBottom(Rect safe, float scale)
-        {
-            if (backButton == null && !backButtonMissing)
-            {
-                var found = GameObject.Find("BackButton");
-                backButton = found != null ? found.transform as RectTransform : null;
-                backButtonMissing = backButton == null;
-            }
-            if (backButton == null || !backButton.gameObject.activeInHierarchy) return safe.yMax - TopBarHeight * scale;
-            var canvas = backButton.GetComponentInParent<Canvas>();
-            var eye = canvas != null && canvas.rootCanvas.renderMode != RenderMode.ScreenSpaceOverlay
-                ? canvas.rootCanvas.worldCamera : null;
-            backButton.GetWorldCorners(corners);
-            var screen = RectTransformUtility.WorldToScreenPoint(eye, corners[0]);
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out Vector2 bottom);
-            return Mathf.Min(bottom.y, safe.yMax);
         }
 
         private static Rect ScaledRect(RectTransform rect, float scale, float pivotX, float pivotY)
@@ -254,9 +228,9 @@ namespace SolarSystemAR
 
         private void Refresh()
         {
-            exploreFill.color = Active ? Muted : Cyan;
+            exploreFill.color = Active ? PanelFill : ScanStyle.Mint;
             exploreLabel.color = Active ? SoftText : Ink;
-            quizFill.color = Active ? Gold : Muted;
+            quizFill.color = Active ? Muted : PanelFill;
             quizLabel.color = Active ? Ink : SoftText;
             panel.gameObject.SetActive(Active);
             if (!Active) return;
@@ -279,13 +253,15 @@ namespace SolarSystemAR
             switch (phase)
             {
                 case SunQuizPhase.NeedSun:
+                    question.text = "Find the Sun card";
                     verdict.text = "";
-                    body.text = "Place the card SUN side up and keep it in view.";
+                    body.text = "Show the Sun side to the camera. Keep it in view.";
                     break;
                 case SunQuizPhase.Asking:
                     verdict.text = "";
                     body.text = holding != null ? $"Checking {Display(holding)}… hold it still."
-                        : "Place your answer card next to the Sun.";
+                        : spent.Overlaps(onTable) ? "Lift the planet cards, then place your answer beside the Sun."
+                        : "Place one planet card next to the Sun.";
                     break;
                 case SunQuizPhase.Wrong:
                     verdict.text = "Not quite!";
@@ -338,24 +314,25 @@ namespace SolarSystemAR
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             canvasRect.gameObject.AddComponent<GraphicRaycaster>();
 
-            // 右上角的模式切换：EXPLORE | QUIZ
             toggle = NewRect("ModeToggle", canvasRect);
-            toggle.pivot = Vector2.one;
-            toggle.sizeDelta = new Vector2(300, 72);
-            Rounded(toggle, LabSkin.Solid, PanelFill, 1.2f, true);
-            var explore = Button("Explore", toggle, "EXPLORE", 24, () => SetActive(false), out exploreFill, out exploreLabel);
-            Place(explore, new Vector2(0, 0), new Vector2(.5f, 1), new Vector2(6, 6), new Vector2(-3, -6));
-            var quiz = Button("Quiz", toggle, "QUIZ", 24, () => SetActive(true), out quizFill, out quizLabel);
-            Place(quiz, new Vector2(.5f, 0), new Vector2(1, 1), new Vector2(3, 6), new Vector2(-6, -6));
+            toggle.pivot = new Vector2(.5f,1);
+            toggle.sizeDelta = new Vector2(432,104);
+            ScanStyle.Fill(toggle,PanelFill,52,true);
+            exploreFill = ScanStyle.Action(toggle,"Explore","Explore",ScanStyle.Mint,()=>SetActive(false),224,88,33);
+            quizFill = ScanStyle.Action(toggle,"Quiz","Quiz",PanelFill,()=>SetActive(true),184,88,33);
+            exploreFill.rectTransform.anchoredPosition = new Vector2(-96,0);
+            quizFill.rectTransform.anchoredPosition = new Vector2(116,0);
+            exploreLabel = exploreFill.GetComponentInChildren<Text>();
+            quizLabel = quizFill.GetComponentInChildren<Text>();
 
             // 底部题目面板：高度随内容自动伸缩。
             panel = NewRect("QuizPanel", canvasRect);
             panel.pivot = new Vector2(.5f, 0);
             panel.sizeDelta = new Vector2(700, 0);
-            Rounded(panel, LabSkin.Solid, PanelFill, 1f, true);
+            ScanStyle.Fill(panel,PanelFill,36,true);
             var edge = NewRect("Edge", panel);
             Stretch(edge);
-            Rounded(edge, LabSkin.Ring, new Color(Gold.r, Gold.g, Gold.b, .5f), 1f, false).gameObject
+            Rounded(edge, LabSkin.Ring, ScanStyle.Vanilla, .56f, false).gameObject
                 .AddComponent<LayoutElement>().ignoreLayout = true;
             var column = panel.gameObject.AddComponent<VerticalLayoutGroup>();
             column.padding = new RectOffset(26, 26, 22, 24);
@@ -366,8 +343,8 @@ namespace SolarSystemAR
             column.childForceExpandHeight = false;
             panel.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            progress = Label("Progress", panel, "", 20, SoftText);
-            question = Label("Question", panel, "", 34, Cyan);
+            progress = Label("Progress", panel, "", 23, SoftText);
+            question = Label("Question", panel, "", 38, Cyan);
 
             var verdictRow = NewRect("VerdictRow", panel);
             var row = verdictRow.gameObject.AddComponent<HorizontalLayoutGroup>();
@@ -380,7 +357,8 @@ namespace SolarSystemAR
             markSize.preferredWidth = markSize.preferredHeight = 46;
             verdict = Label("Verdict", verdictRow, "", 30, Green);
 
-            body = Label("Body", panel, "", 24, Color.white);
+            body = Label("Body", panel, "", 27, Ink);
+            body.font = ScanStyle.Body;
             body.fontStyle = FontStyle.Normal;
 
             buttonRow = NewRect("Buttons", panel);
@@ -390,7 +368,7 @@ namespace SolarSystemAR
             buttons.childForceExpandWidth = true;
             buttons.childForceExpandHeight = false;
             var nextRect = Button("Next", buttonRow, "Next question", 28, NextQuestion, out nextFill, out nextLabel);
-            nextFill.color = Gold;
+            nextFill.color = ScanStyle.Honey;
             nextLabel.color = Ink;
             nextRect.gameObject.AddComponent<LayoutElement>().preferredHeight = 84;
             var leaveRect = Button("Explore", buttonRow, "Back to explore", 26, () => SetActive(false), out _, out _);
@@ -442,7 +420,7 @@ namespace SolarSystemAR
             out Image fill, out Text label)
         {
             var rect = NewRect(name, parent);
-            fill = Rounded(rect, LabSkin.Solid, Muted, 1.3f, true);
+            fill = Rounded(rect, LabSkin.Solid, Muted, .55f, true);
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = fill;
             var colors = button.colors;
@@ -489,7 +467,7 @@ namespace SolarSystemAR
             text.font = font;
             text.text = value;
             text.fontSize = size;
-            text.fontStyle = FontStyle.Bold;
+            text.fontStyle = FontStyle.Normal;
             text.color = color;
             text.raycastTarget = false;
             text.alignment = TextAnchor.MiddleCenter;
