@@ -63,8 +63,9 @@ namespace SolarSystemAR.EditorBuildScripts
                     }
 
                     string targetName = name.stringValue.Trim().ToLowerInvariant();
-                    string databasePath = targetName.StartsWith("venus")
-                        ? "Vuforia/VenusCard.xml"
+                    if (targetName == "venus1") targetName = "venus";
+                    string databasePath = targetName == "venus"
+                        ? "Vuforia/ARSolarsystem.xml"
                         : "Vuforia/SolarCards.xml";
                     if (!sizes.TryGetValue(databasePath, out var database) || !database.TryGetValue(targetName, out var size))
                     {
@@ -205,7 +206,7 @@ namespace SolarSystemAR.EditorBuildScripts
         static Dictionary<string, Dictionary<string, TargetSize>> LoadDatabaseSizes()
         {
             var result = new Dictionary<string, Dictionary<string, TargetSize>>();
-            foreach (var databasePath in new[] { "Vuforia/SolarCards.xml", "Vuforia/VenusCard.xml" })
+            foreach (var databasePath in new[] { "Vuforia/SolarCards.xml", "Vuforia/ARSolarsystem.xml" })
             {
                 string path = "Assets/StreamingAssets/" + databasePath;
                 var database = new Dictionary<string, TargetSize>();

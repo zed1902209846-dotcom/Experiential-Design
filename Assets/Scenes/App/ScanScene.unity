@@ -2805,7 +2805,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d0febdf615ac8e447aeb4d038ac977f4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SolarSystemAR.VuforiaTargetController
-  simulateTargetName: venus1
+  simulateTargetName: venus
 --- !u!114 &1662840421
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2865,13 +2865,13 @@ MonoBehaviour:
   PreviewVisible: 1
   RuntimeOcclusion: 0
   RuntimeCollider: 0
-  mTrackableName: venus1
+  mTrackableName: venus
   mInitializedInEditor: 1
-  mDataSetPath: Vuforia/VenusCard.xml
-  mAspectRatio: 0.9375
+  mDataSetPath: Vuforia/ARSolarsystem.xml
+  mAspectRatio: 1.0743167
   mImageTargetType: 0
   mWidth: 0.06
-  mHeight: 0.05625
+  mHeight: 0.064459
   mRuntimeTexture: {fileID: 0}
   mMotionHint: 1
   mTrackingOptimization: 0
@@ -2907,8 +2907,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Vuforia.Unity.Engine.dll::Vuforia.ImageTargetPreview
   mObserverBehaviour: {fileID: 1662840422}
   mHiddenRoot: {fileID: 0}
-  mTargetName: venus1
-  mDatasetName: Vuforia/VenusCard.xml
+  mTargetName: venus
+  mDatasetName: Vuforia/ARSolarsystem.xml
   mCastedBehaviour: {fileID: 1662840422}
   mMeshFilter: {fileID: 0}
   mMeshRenderer: {fileID: 0}

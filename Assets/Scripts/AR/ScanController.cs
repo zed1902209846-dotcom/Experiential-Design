@@ -12,11 +12,14 @@ namespace SolarSystemAR
         private SunQuizMode quiz;
         private ARSceneLighting lighting;
         private readonly Dictionary<string, ScanPlanetContent> trackedContents = new Dictionary<string, ScanPlanetContent>();
+        internal readonly CardTrackingFilter Tracking = new CardTrackingFilter();
         private int previousSleepTimeout;
         private ScanPlanetContent beforeQuiz;
 
         private void Awake()
         {
+            Tracking.Found += OnTrackingFound;
+            Tracking.Lost += OnTrackingLost;
             // 展馆里访客常常只举着手机看而不触屏：扫描期间保持屏幕常亮，离开场景时恢复。
             previousSleepTimeout = Screen.sleepTimeout;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
@@ -32,6 +35,12 @@ namespace SolarSystemAR
             if (scanUI == null) return;
             annotations.ProfileOpened += OnProfileOpened;
             scanUI.BeginMuseumGuide();
+        }
+
+        private void LateUpdate()
+        {
+            var camera = Camera.main;
+            if (camera != null) Tracking.Tick(camera.transform, Time.unscaledDeltaTime);
         }
 
         public void OnTrackingFound(string targetName, ScanPlanetContent content)
@@ -78,6 +87,7 @@ namespace SolarSystemAR
         /// 手动重置；单张卡丢失使用带目标名的重载。
         public void OnTrackingLost()
         {
+            Tracking.Clear();
             foreach (var content in trackedContents.Values) HideContent(content);
             trackedContents.Clear();
             SyncActivities();

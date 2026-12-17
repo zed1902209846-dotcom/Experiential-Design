@@ -38,18 +38,24 @@ namespace SolarSystemAR
             if (trackedTargetName == targetName) return;
             string previousTargetName = trackedTargetName;
             trackedTargetName = targetName;
-            if (!string.IsNullOrEmpty(previousTargetName)) Notify(false, previousTargetName);
-            if (!string.IsNullOrEmpty(targetName)) Notify(true, targetName);
+            if (!string.IsNullOrEmpty(previousTargetName)) Notify(false, previousTargetName, true);
+            if (!string.IsNullOrEmpty(targetName)) Notify(true, targetName, true);
         }
 #endif
 
-        private void Notify(bool found, string targetName)
+        private void Notify(bool found, string targetName, bool fromCamera = false)
         {
             var scan = FindFirstObjectByType<ScanController>(FindObjectsInactive.Include);
             if (scan != null)
             {
                 var content = GetComponentInChildren<ScanPlanetContent>(true);
-                if (found) scan.OnTrackingFound(targetName, content);
+                // Editor menu simulations have no camera pose and share the scene origin.
+                if (fromCamera)
+                {
+                    if (found) scan.Tracking.Begin(targetName, transform, content);
+                    else scan.Tracking.End(targetName, transform);
+                }
+                else if (found) scan.OnTrackingFound(targetName, content);
                 else scan.OnTrackingLost(targetName, content);
             }
             var legacy = FindFirstObjectByType<PlanetScanController>(FindObjectsInactive.Include);

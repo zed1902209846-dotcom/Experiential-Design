@@ -37,7 +37,9 @@ AR recognition requires a compatible Android device or a configured webcam in Un
 
 ## Planet interactions
 
-`ScanScene` supports up to five different tracked cards at once. Each planet appears and disappears independently as its card is found or lost.
+`ScanScene` supports up to five different tracked cards at once. Hold a card in view for about 0.3 seconds to confirm it. Losing direct tracking removes the card immediately. When two detections share a location, the first confirmed target keeps its place. The other must stay clear for another 0.3 seconds. Moving a virtual planet does not move the card's tracking anchor.
+
+Venus uses the full printed card in `Vuforia/ARSolarsystem.xml` (`venus`). The other nine targets use `Vuforia/SolarCards.xml`. For a device check, scan Venus alone, add the Sun, then remove both. The two labels should read **Venus** and **Sun**. The comparison panel stays closed because only one card is a planet. In the Android Unity logs, `Target status:` records Vuforia observations and `[CardScan]` records confirmation and overlap filtering.
 
 | Action | Result |
 | --- | --- |
