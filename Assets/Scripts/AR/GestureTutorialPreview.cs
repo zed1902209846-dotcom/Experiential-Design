@@ -28,6 +28,28 @@ namespace SolarSystemAR
         {
             mesh.Clear();
             float elapsed = Time.unscaledTime - startedAt;
+            if (gesture == PlanetGesture.Scan)
+            {
+                float lift = 1f - Mathf.SmoothStep(0,1,elapsed / .65f);
+                var origin = new Vector2(0,-15*lift);
+                // A printed card inside four corners, followed by a scan and a rising planet.
+                for (int side = -1; side <= 1; side += 2)
+                    for (int y = -1; y <= 1; y += 2)
+                    {
+                        var p = new Vector2(61*side,54*y);
+                        Capsule(mesh,p,p-Vector2.right*(15*side),3,ScanStyle.Teal);
+                        Capsule(mesh,p,p-Vector2.up*(15*y),3,ScanStyle.Teal);
+                    }
+                Quad(mesh,origin+new Vector2(-37,-41),origin+new Vector2(37,-41),
+                    origin+new Vector2(37,41),origin+new Vector2(-37,41),ScanStyle.Ink);
+                DrawPlanet(mesh,origin,Mathf.Lerp(21,36,Mathf.SmoothStep(0,1,(elapsed-1.35f)/.48f)),1);
+                if (elapsed < 1.45f)
+                {
+                    float y = Mathf.Lerp(40,-40,Mathf.SmoothStep(0,1,(elapsed-.35f)/1.1f));
+                    Capsule(mesh,new Vector2(-45,y),new Vector2(45,y),3,ScanStyle.Honey);
+                }
+                return;
+            }
             if (gesture == PlanetGesture.Resize)
             {
                 float spread = .5f - .5f * Mathf.Cos(Mathf.Repeat(elapsed, 2.6f) / 2.6f * Mathf.PI * 2f);

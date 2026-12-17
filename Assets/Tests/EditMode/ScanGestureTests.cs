@@ -6,6 +6,28 @@ namespace SolarSystemAR.Tests
 {
     public class ScanGestureTests
     {
+        [TestCase(680,1280)]
+        [TestCase(720,1520)]
+        [TestCase(894,1280)]
+        [TestCase(1024,1280)]
+        [TestCase(1707,1280)]
+        [TestCase(2048,1280)]
+        [TestCase(2450,1280)]
+        public void CompactLabStaysInTheHintSlot(float width, float height)
+        {
+            var safe = new Rect(-width/2+11,-height/2+15,width,height);
+            var strip = ScanStyle.LabStrip(safe);
+            float scale = ScanStyle.DockScale(safe);
+            float pad = ScanStyle.Gutter(safe);
+            Assert.GreaterOrEqual(strip.width/scale,375);
+            Assert.GreaterOrEqual(strip.xMin,safe.xMin);
+            Assert.LessOrEqual(strip.yMax,safe.yMin+ScanStyle.Bottom(safe));
+            if (ScanStyle.Compact(safe))
+                Assert.Greater(strip.yMin,safe.yMin+pad+100*scale);
+            else
+                Assert.LessOrEqual(strip.xMax,safe.xMax-pad-(376+295)*scale);
+        }
+
         [Test]
         public void ReturnFollowsMovingCardWithoutChangingScaleOrRotation()
         {

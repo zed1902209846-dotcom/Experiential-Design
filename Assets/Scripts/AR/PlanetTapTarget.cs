@@ -222,7 +222,7 @@ namespace SolarSystemAR
                 eventData.pointerId != pointerId || eventData.dragging || Time.unscaledTime - pressTime >= 0.6f) return;
             float threshold = Mathf.Max(12f, Screen.dpi > 0 ? Screen.dpi * 0.08f : 12f);
             if (Vector2.Distance(pressPosition, eventData.position) > threshold) return;
-            if (annotations.CanOpenFromTap) annotations.Show(content);
+            annotations.Tap(content);
         }
     }
 }

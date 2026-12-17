@@ -91,6 +91,13 @@ namespace SolarSystemAR
 
         /// 资料抽屉打开时实验室收成左上角的小按钮，点它就关掉抽屉、把实验室放回来。
         public bool Minimized { get; set; }
+        public bool StripVisible => strip != null && strip.gameObject.activeSelf;
+        public bool Picking { get; private set; }
+        public string PickedId { get; private set; }
+        private bool? folded;
+        private int cardCount;
+        private RectTransform strip;
+        private Card expand, pick, fold;
         public Rect ToolArea { get; private set; }
         public event System.Action RestoreRequested;
         private Card restore;
@@ -105,6 +112,7 @@ namespace SolarSystemAR
 
         public void Sync(IReadOnlyDictionary<string, ScanPlanetContent> tracked)
         {
+            cardCount = tracked.Count;
             string a = FirstPlanetId, b = SecondPlanetId;
             tracked.TryGetValue("sun", out sunCard);
             choices.Clear();
@@ -119,11 +127,74 @@ namespace SolarSystemAR
             if (first == null && choices.Count > 0) first = choices[0];
             second = choices.Find(c => c.info.id == b && c != first);
             if (second == null) second = choices.Find(c => c != first);
+            if (second == null) folded = null;
+            if (choices.Count < 3 || (PickedId != null && !choices.Exists(c => c.info.id == PickedId)))
+                CancelPicking();
             // Repeated tracking notifications do not restart an ongoing experiment.
             if (a != FirstPlanetId || b != SecondPlanetId || figureA == null || figureB == null) RebuildPair();
-            dock.gameObject.SetActive(first != null && second != null && figureMaterial != null);
-            if (second == null) ClearFigures();
+            // LateUpdate owns visibility so new pairs never flash the full dock before layout.
+            if (second == null)
+            {
+                dock.gameObject.SetActive(false);
+                strip.gameObject.SetActive(false);
+                ClearFigures();
+            }
             UpdateCopy();
+        }
+
+        public void CancelPicking()
+        {
+            Picking = false;
+            PickedId = null;
+            UpdateStrip();
+        }
+
+        private void TogglePicking()
+        {
+            if (Picking) CancelPicking();
+            else if (!IsJumping && choices.Count > 2) Picking = true;
+            UpdateStrip();
+        }
+
+        public bool TryPick(string id)
+        {
+            if (!Picking || !isActiveAndEnabled || Minimized || IsJumping) return false;
+            var next = choices.Find(c => c.info.id == id);
+            if (next == null) { CancelPicking(); return false; }
+            if (PickedId == null || PickedId == id)
+            {
+                PickedId = PickedId == id ? null : id;
+                UpdateStrip();
+                return true;
+            }
+            var selected = choices.Find(c => c.info.id == PickedId);
+            if (selected == null) { CancelPicking(); return true; }
+            if (first != selected || second != next)
+            {
+                first = selected;
+                second = next;
+                RebuildPair();
+                UpdateCopy();
+            }
+            OpenLab();
+            return true;
+        }
+
+        private void OpenLab()
+        {
+            CancelPicking();
+            folded = false;
+            if (Minimized) RestoreRequested?.Invoke();
+        }
+
+        private void UpdateStrip()
+        {
+            if (expand == null) return;
+            expand.label.text = !Picking ? "Planet Lab" : PickedId == null
+                ? "Tap a planet" : PlanetData.Find(PickedId).display + " + ?";
+            expand.button.interactable = !Picking;
+            pick.label.text = Picking ? "Cancel" : "Pick two";
+            pick.fill.color = Picking ? Gold : Muted;
         }
 
         private void RebuildPair()
@@ -270,9 +341,13 @@ namespace SolarSystemAR
             exclusions.Clear();
             Rect safe = SafeRect();
             bool ready = PairReady() && safe.width > 0 && safe.height > 0;
-            bool visible = ready && !Minimized;
+            bool compact = ready && !Minimized && !IsJumping &&
+                (folded ?? (cardCount >= 3 && Phase == GravityGuessPhase.Guessing));
+            bool visible = ready && !Minimized && !compact;
             ToolArea = Rect.zero;
             dock.gameObject.SetActive(visible);
+            strip.gameObject.SetActive(compact);
+            if (compact) LayoutStrip(ScanStyle.Safe(canvasRect));
             LayoutRestore(safe, ready && Minimized);
             if (!visible)
             {
@@ -463,6 +538,8 @@ namespace SolarSystemAR
             cycleA.gameObject.SetActive(choices.Count > 2);
             cycleB.gameObject.SetActive(choices.Count > 2);
             cycleA.interactable = cycleB.interactable = !IsJumping;
+            fold.button.interactable = !IsJumping;
+            UpdateStrip();
             foreach (var tab in tabs) tab.button.interactable = !IsJumping;
             actionLabel.text = result ? "Try again" : IsJumping ? "Running…" : MuseumLabCopy.Action(experiment);
             endExperience.gameObject.SetActive(result);
@@ -498,7 +575,10 @@ namespace SolarSystemAR
             const float side = 16f;
             const float gap = 10f;
 
-            float tabRegionWidth = inlineQuestion ? width * .54f : width - side;
+            float foldWidth = touchHeight * .82f;
+            float tabRegionWidth = (inlineQuestion ? width * .54f : width - side) - foldWidth - gap;
+            Region(fold.fill.rectTransform, tabRegionWidth + gap, side,
+                width - tabRegionWidth - gap - foldWidth, touchHeight);
             float tabWidth = (tabRegionWidth - side - gap * (tabs.Count - 1)) / tabs.Count;
             for (int i = 0; i < tabs.Count; i++)
             {
@@ -509,7 +589,7 @@ namespace SolarSystemAR
 
             float questionTop = inlineQuestion ? side : side + touchHeight + gap;
             float questionHeight = inlineQuestion || hasPairControls ? touchHeight : 70f * textScale;
-            float questionLeft = inlineQuestion ? tabRegionWidth + gap : side;
+            float questionLeft = inlineQuestion ? tabRegionWidth + foldWidth + 2 * gap : side;
             float arrowWidth = inlineQuestion ? touchHeight * .86f : touchHeight;
             float arrowSpace = hasPairControls ? arrowWidth + gap : 0f;
             float titleHeight = result ? questionHeight * .53f : questionHeight;
@@ -707,13 +787,35 @@ namespace SolarSystemAR
             endExperience = exit.button;
             endLabel = exit.label;
 
-            restore = NewCard("RestoreLab", canvasRect, "Planet Lab", 26, Cyan, 1.4f,
-                () => RestoreRequested?.Invoke());
+            fold = NewCard("FoldLab", dock, "", 28, Cyan, 1.4f, () => { if (!IsJumping) folded = true; });
+            fold.fill.color = Muted;
+            ScanStyle.Icon(fold.fill.transform, "Next", 46).rectTransform.localRotation = Quaternion.Euler(0,0,-90);
+            strip = NewRect("CompactLab", canvasRect);
+            expand = NewCard("ExpandLab", strip, "Planet Lab", 31, Cyan, 1f, OpenLab);
+            expand.fill.color = Cyan;
+            pick = NewCard("PickPair", strip, "Pick two", 30, Gold, 1f, TogglePicking);
+            strip.gameObject.SetActive(false);
+            restore = NewCard("RestoreLab", canvasRect, "Planet Lab", 26, Cyan, 1.4f, OpenLab);
             restore.ring.enabled = true;
             restore.button.gameObject.SetActive(false);
 
             RefreshControls();
             dock.gameObject.SetActive(false);
+        }
+
+        private void LayoutStrip(Rect safe)
+        {
+            float scale = ScanStyle.DockScale(safe);
+            Rect area = ScanStyle.LabStrip(safe);
+            strip.localScale = Vector3.one * scale;
+            ScanStyle.Place(strip, area.center.x, area.center.y, area.width / scale, area.height / scale);
+            bool canPick = choices.Count > 2;
+            pick.button.gameObject.SetActive(canPick);
+            float width = strip.sizeDelta.x, height = strip.sizeDelta.y;
+            float pickWidth = canPick ? width * .42f : 0;
+            Region(expand.fill.rectTransform, 0, 0, canPick ? pickWidth + 12 : 0, height);
+            Region(pick.fill.rectTransform, width - pickWidth, 0, 0, height);
+            exclusions.Add(area);
         }
 
         private void LayoutRestore(Rect safe, bool show)
@@ -750,7 +852,15 @@ namespace SolarSystemAR
         }
 
         private void OnEnable() { if (first != null && second != null) RebuildPair(); }
-        private void OnDisable() { ToolArea = Rect.zero; ClearFigures(); if (dock != null) dock.gameObject.SetActive(false); }
+        private void OnDisable()
+        {
+            ToolArea = Rect.zero;
+            CancelPicking();
+            ClearFigures();
+            if (dock != null) dock.gameObject.SetActive(false);
+            if (strip != null) strip.gameObject.SetActive(false);
+            if (restore != null) restore.button.gameObject.SetActive(false);
+        }
         private void OnDestroy()
         {
             ClearFigures();

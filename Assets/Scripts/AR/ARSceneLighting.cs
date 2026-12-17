@@ -17,7 +17,7 @@ namespace SolarSystemAR
         [SerializeField, Min(0f)] private float sunIntensity = 1.7f;
         [SerializeField] private Color sunColor = new Color(1f, 0.96f, 0.88f);
         // 夜面保留一点点亮度，访客仍能看出背光半球的轮廓。
-        [SerializeField] private Color nightAmbientColor = new Color(0.07f, 0.075f, 0.1f);
+        [SerializeField] private Color nightAmbientColor = new Color(.26f, .275f, .32f);
         [SerializeField, Min(0.01f)] private float blendSeconds = 0.4f;
 
         private ScanPlanetContent sun, earth;

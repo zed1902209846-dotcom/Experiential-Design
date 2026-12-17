@@ -32,6 +32,10 @@ namespace SolarSystemAR
         public bool SpinMode => spinMode;
         public bool Blocked => quizActive || (popup != null && popup.gameObject.activeSelf);
         private CardTrail trail;
+        private GestureTutorialPreview preview;
+        private float welcomeStart;
+        private int welcomeStep = -1;
+        private bool welcome;
 
         public void BeginMuseumGuide()
         {
@@ -80,6 +84,11 @@ namespace SolarSystemAR
             heading = Copy(guide,"",36,true);
             detail = Copy(guide,"",25);
             heading.alignment = detail.alignment = TextAnchor.MiddleLeft;
+            preview = RectOf("StarDemo",guide).gameObject.AddComponent<GestureTutorialPreview>();
+            preview.raycastTarget = false;
+            preview.gameObject.SetActive(false);
+            welcome = gameObject.scene.name == SceneNavigator.Scan;
+            welcomeStart = Time.unscaledTime;
             controls = RectOf("GestureMode",canvas);
             Fill(controls,Lilac,48,true);
             controls.sizeDelta = new Vector2(376,100);
@@ -110,7 +119,7 @@ namespace SolarSystemAR
         {
             instructions.text = quizActive
                 ? "Keep the Sun card in view.\nAdd one planet card to answer.\nHold it still until the answer appears.\nTap Explore to go back."
-                : "Scan a card. Tap a planet for facts.\nMove: drag it to a new spot.\nSpin: drag to turn it. Pinch to resize.\nTap the yellow button to put it back.\nAdd a second planet to compare.";
+                : "Scan a card. Tap a planet for facts.\nMove: drag. Spin: drag to turn.\nPinch to resize. Yellow returns it.\nOpen Planet Lab to compare.\nPick two: tap two planets or names.";
             popup.gameObject.SetActive(true);
         }
 
@@ -118,7 +127,8 @@ namespace SolarSystemAR
 
         private void Back()
         {
-            if (quizActive) quiz.SetActive(false);
+            if (lab != null && lab.Picking) lab.CancelPicking();
+            else if (quizActive) quiz.SetActive(false);
             else if (planets != null && planets.IsOpen) planets.Close();
             else GoBack();
         }
@@ -160,7 +170,9 @@ namespace SolarSystemAR
             frame.gameObject.SetActive(scanning && !quizActive);
             Rect tools = lab != null ? lab.ToolArea : Rect.zero;
             bool stacked = !scanning && tools.width > 0;
-            guide.gameObject.SetActive(!quizActive && !stacked);
+            if (welcome && (Blocked || stacked || (lab != null && lab.StripVisible) ||
+                spinMode || (drawer != null && drawer.Showing))) EndWelcome();
+            guide.gameObject.SetActive(!quizActive && !stacked && (lab == null || !lab.StripVisible));
             controls.gameObject.SetActive(!scanning && !quizActive);
             bool compact = Compact(safe);
             candidate = planets != null ? planets.ReturnCandidate(out candidateName) : null;
@@ -177,6 +189,7 @@ namespace SolarSystemAR
                 heading.text = "Scan a planet card";
                 detail.text = t > 11 ? "Glare? Tilt the screen a little." : t > 5 ? "Move back to see the whole card." : "Fit the card inside the frame.";
                 LayoutGuide(Mathf.Min((right-left)/scale,590),144,safe.center.x,bottom+72*scale,scale);
+                AnimateWelcome(0);
                 return;
             }
 
@@ -223,6 +236,48 @@ namespace SolarSystemAR
                 controls.anchoredPosition = new Vector2(left+(width-199)*scale,mid);
                 returnButton.anchoredPosition = new Vector2(right-135*scale,mid);
             }
+            if (showReturn && welcome) EndWelcome();
+            AnimateWelcome(compact ? 0 : 398);
+        }
+
+        // A short, non-modal lesson in the normal hint area, once per scanner visit.
+        private void AnimateWelcome(float reserve)
+        {
+            if (!welcome) return;
+            float t = Time.unscaledTime - welcomeStart;
+            if (t >= 7.4f) { EndWelcome(); return; }
+            int step = t < 2.4f ? 0 : t < 4.85f ? 1 : 2;
+            if (step != welcomeStep)
+            {
+                welcomeStep = step;
+                preview.gameObject.SetActive(true);
+                preview.Play(step == 0 ? PlanetGesture.Scan : step == 1 ? PlanetGesture.Move : PlanetGesture.Resize);
+            }
+            float beat = t - (step == 0 ? 0 : step == 1 ? 2.4f : 4.85f);
+            float bounce = Mathf.Sin(Mathf.Clamp01(beat / .62f) * Mathf.PI);
+            star.anchoredPosition += Vector2.up * (bounce * 13f + 3f * Mathf.Sin(t * 5f));
+            star.localRotation = Quaternion.Euler(0,0,7f + 12f * Mathf.Sin(t*5f));
+            star.localScale = Vector3.one * (1 + bounce * .1f);
+            var size = guide.sizeDelta;
+            float available = size.x - reserve;
+            float demoScale = Mathf.Min(size.y / 155f, available / 770f);
+            float start = star.anchoredPosition.x + star.sizeDelta.x * .5f + 12;
+            float right = size.x * .5f - reserve;
+            float textWidth = right - start - 210 * demoScale;
+            preview.rectTransform.localScale = Vector3.one * demoScale;
+            Place(preview.rectTransform, right - 105 * demoScale, 0, 210, 144);
+            heading.text = step == 0 ? "Scan a card" : step == 1 ? "Drag to move" : "Pinch to resize";
+            detail.text = step == 0 ? "Fit it inside the frame." : step == 1 ? "Use one finger." : "Use two fingers.";
+            Place(heading.rectTransform,start + textWidth/2,17,textWidth,48);
+            Place(detail.rectTransform,start + textWidth/2,-19,textWidth,36);
+        }
+
+        private void EndWelcome()
+        {
+            welcome = false;
+            preview.gameObject.SetActive(false);
+            star.localRotation = Quaternion.Euler(0,0,9);
+            star.localScale = Vector3.one;
         }
 
         private void LayoutGuide(float width, float height, float x, float y, float scale, float reserve = 0)
@@ -247,6 +302,8 @@ namespace SolarSystemAR
 
         public void OnMuseumCardFound(string name, bool pairReady)
         {
+            if (welcome && Time.unscaledTime - welcomeStart < 2.4f)
+                welcomeStart = Time.unscaledTime - 2.4f;
             scanning = false;
             Notify(pairReady ? "Pick an experiment!" : "Tap " + name + " for facts.");
         }

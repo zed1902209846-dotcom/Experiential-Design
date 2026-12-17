@@ -116,6 +116,7 @@ namespace SolarSystemAR
                 return;
             }
             PlanetLayers.TryGet(id, out var layers);
+            content.FinishEntrance();
             var visual = content.Visual;
             var model = Instantiate(library.Find(id), visual.parent);
             model.name = "Cutaway " + id;

@@ -13,6 +13,7 @@ namespace SolarSystemAR
         private ARSceneLighting lighting;
         private readonly Dictionary<string, ScanPlanetContent> trackedContents = new Dictionary<string, ScanPlanetContent>();
         internal readonly CardTrackingFilter Tracking = new CardTrackingFilter();
+        internal bool AllowOcclusion => gameObject.scene.name == SceneNavigator.Scan && quiz != null && !quiz.Active;
         private int previousSleepTimeout;
         private ScanPlanetContent beforeQuiz;
 
@@ -40,7 +41,7 @@ namespace SolarSystemAR
         private void LateUpdate()
         {
             var camera = Camera.main;
-            if (camera != null) Tracking.Tick(camera.transform, Time.unscaledDeltaTime);
+            Tracking.Tick(camera != null ? camera.transform : null, Time.unscaledDeltaTime);
         }
 
         public void OnTrackingFound(string targetName, ScanPlanetContent content)
@@ -64,6 +65,7 @@ namespace SolarSystemAR
             trackedContents[info.id] = content;
             content.Show();
             if (content.Model != null) annotations.Track(content, info);
+            if (gameObject.scene.name == SceneNavigator.Scan) content.Present(info.id);
             SyncActivities();
             SyncSunlight();
             if (scanUI == null) return;

@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 namespace SolarSystemAR
 {
-    public enum PlanetGesture { Resize, Move }
+    public enum PlanetGesture { Resize, Move, Scan }
 
     /// 行星名称使用屏幕空间，介绍面板则位于行星旁的 AR 世界空间。
     public class PlanetAnnotations : MonoBehaviour
@@ -17,6 +17,7 @@ namespace SolarSystemAR
             public ScanPlanetContent content;
             public PlanetData.Info info;
             public RectTransform label;
+            public Image background, connector;
             public bool tracked;
             public PlanetTapTarget tap;
             public bool visible;
@@ -170,7 +171,12 @@ namespace SolarSystemAR
                 annotation = new Annotation { content = content, info = info };
                 var label = NewRect("Name_" + info.id, canvasRect);
                 label.sizeDelta = new Vector2(220, 64);
-                ScanStyle.Fill(label,ScanStyle.Mint,32,true);
+                annotation.background = ScanStyle.Fill(label,ScanStyle.Mint,32,true);
+                var line = NewRect("Link_" + info.id,canvasRect);
+                line.SetAsFirstSibling();
+                annotation.connector = ScanStyle.Fill(line,ScanStyle.Mint,2,true);
+                annotation.connector.raycastTarget = false;
+                annotation.connector.enabled = false;
                 var text = NewText("Name", label, DisplayName(info), 34, ScanStyle.Teal);
                 text.font = ScanStyle.Title;
                 text.resizeTextForBestFit = true;
@@ -182,7 +188,7 @@ namespace SolarSystemAR
                 next.anchorMin = next.anchorMax = new Vector2(1,.5f);
                 label.gameObject.AddComponent<Button>().onClick.AddListener(() =>
                 {
-                    if (CanOpenFromTap) Show(content);
+                    Tap(content);
                 });
                 annotation.label = label;
                 annotations.Add(content, annotation);
@@ -202,6 +208,7 @@ namespace SolarSystemAR
             annotation.labelOffset = null;
             annotation.labelShown = null;
             annotation.label.gameObject.SetActive(false);
+            annotation.connector.enabled = false;
             if (drawer != null)
             {
                 // 卡片拿走：剖面复原；抽屉里那张卡牌在下一次同步时移除，抽屉换到相邻的星球。
@@ -249,6 +256,13 @@ namespace SolarSystemAR
                 SetOpen(annotation, false);
             }
             drawer.Hide();
+        }
+
+        public void Tap(ScanPlanetContent content)
+        {
+            if (!CanOpenFromTap || !annotations.TryGetValue(content, out var a) || !a.tracked) return;
+            if (gravityLab != null && gravityLab.TryPick(a.info.id)) return;
+            Show(content);
         }
 
         public void Show(ScanPlanetContent content)
@@ -367,6 +381,7 @@ namespace SolarSystemAR
 
             foreach (var annotation in annotations.Values)
             {
+                annotation.connector.enabled = false;
                 if (!annotation.visible || annotation.panelVisible || (quiz != null && quiz.Active) || (drawer != null && drawer.Current == annotation.content))
                 {
                     annotation.label.gameObject.SetActive(false);
@@ -389,8 +404,31 @@ namespace SolarSystemAR
                 annotation.label.sizeDelta = labelRect.size;
                 annotation.label.anchoredPosition = annotation.labelShown.Value;
                 annotation.labelOffset = labelRect.center - annotation.screenBounds.center;
+                bool picked = gravityLab != null && gravityLab.PickedId == annotation.info.id;
+                annotation.background.color = picked ? ScanStyle.Honey : ScanStyle.Mint;
+                if (TrackedCount > 1) ConnectLabel(annotation, labelRect, camera);
                 labelRects.Add(labelRect);
             }
+        }
+
+        private void ConnectLabel(Annotation a, Rect label, Camera camera)
+        {
+            var bounds = a.content.BodyWorldBounds;
+            var center = camera.WorldToScreenPoint(bounds.center);
+            var edge = camera.WorldToScreenPoint(bounds.center + camera.transform.right * bounds.extents.x);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, center, null, out var point);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, edge, null, out var rim);
+            if (!canvasRect.rect.Contains(point)) return;
+            var dir = (label.center - point).normalized;
+            var start = point + dir * (Vector2.Distance(point,rim) + 6);
+            float length = Vector2.Distance(start,label.center);
+            if (length < label.height * .5f + 18) return;
+            var line = a.connector.rectTransform;
+            line.anchoredPosition = (start + label.center) * .5f;
+            line.sizeDelta = new Vector2(length, 4);
+            line.localRotation = Quaternion.Euler(0,0,Mathf.Atan2(dir.y,dir.x)*Mathf.Rad2Deg);
+            a.connector.color = a.background.color;
+            a.connector.enabled = true;
         }
 
         private readonly List<Annotation> deckOrder = new List<Annotation>();

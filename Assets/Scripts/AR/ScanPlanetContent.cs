@@ -16,6 +16,10 @@ namespace SolarSystemAR
         private GameObject instance;
         private float localVisualRadius;
         private float localBodyRadius;
+        private Material rim;
+        private bool presented, entering;
+        private float entryStart;
+        private Vector3 visualScale, visualPosition;
         public GameObject Model => instance;
         /// 实例化出来的原始星球模型（Model 下的子物体）；剖面图会临时把它换成剖开模型。
         public Transform Visual { get; private set; }
@@ -63,8 +67,60 @@ namespace SolarSystemAR
 
         public void Hide()
         {
+            FinishEntrance();
             if (instance != null) instance.SetActive(false);
         }
+
+        // Only animate the artwork, after gesture bounds and the collider have been
+        // cached. The presentation root remains owned by pinch, drag and the lab.
+        public void Present(string id)
+        {
+            if (presented || Visual == null) return;
+            presented = true;
+            if (id == "earth" || id == "sun") AddRim(id == "sun");
+            visualScale = Visual.localScale;
+            visualPosition = Visual.localPosition;
+            entryStart = Time.unscaledTime;
+            entering = true;
+            Update();
+        }
+
+        private void Update()
+        {
+            if (!entering) return;
+            float t = Mathf.Clamp01((Time.unscaledTime - entryStart) / .32f);
+            float factor = 1f - .18f * Mathf.Pow(1 - t, 3);
+            Visual.localScale = visualScale * factor;
+            Visual.localPosition = visualPosition * factor;
+            if (t >= 1) entering = false;
+        }
+
+        public void FinishEntrance()
+        {
+            if (!entering) return;
+            Visual.localScale = visualScale;
+            Visual.localPosition = visualPosition;
+            entering = false;
+        }
+
+        private void AddRim(bool solar)
+        {
+            var mesh = Visual.GetComponent<MeshFilter>();
+            var shader = Resources.Load<Shader>("UI/PlanetRim");
+            if (mesh == null || mesh.sharedMesh == null || shader == null || !shader.isSupported) return;
+            var shell = new GameObject(solar ? "Corona" : "Atmosphere", typeof(MeshFilter), typeof(MeshRenderer));
+            shell.transform.SetParent(Visual, false);
+            shell.GetComponent<MeshFilter>().sharedMesh = mesh.sharedMesh;
+            rim = new Material(shader);
+            rim.SetColor("_Tint", solar ? new Color(1,.67f,.2f,.54f) : new Color(.34f,.76f,1,.52f));
+            rim.SetFloat("_Width",solar ? .24f : .055f);
+            var renderer = shell.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = rim;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+        }
+
+        private void OnDestroy() { if (rim != null) Destroy(rim); }
 
         private void EnsureInstance()
         {

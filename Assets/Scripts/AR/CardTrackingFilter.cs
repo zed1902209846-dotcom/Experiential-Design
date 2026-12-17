@@ -9,6 +9,7 @@ namespace SolarSystemAR
     public sealed class CardTrackingFilter
     {
         const float ConfirmationSeconds = .3f;
+        const float LossGraceSeconds = .2f;
         const float CardWidth = .06f; // All ScanScene image targets use 60 mm.
         const float CenterTolerance = .4f * CardWidth;
 
@@ -20,6 +21,7 @@ namespace SolarSystemAR
             public Vector3 center;
             public float elapsed;
             public bool accepted;
+            public float grace;
             public string blockedBy;
         }
 
@@ -30,16 +32,25 @@ namespace SolarSystemAR
         public void Begin(string name, Transform anchor, ScanPlanetContent content)
         {
             foreach (var card in candidates)
-                if (card.anchor == anchor && card.name == name) return;
+                if (card.anchor == anchor && card.name == name)
+                {
+                    card.grace = 0f;
+                    return;
+                }
             candidates.Add(new Candidate { name = name, anchor = anchor, content = content });
         }
 
-        public void End(string name, Transform anchor)
+        public void End(string name, Transform anchor, bool allowGrace = false)
         {
             for (int i = candidates.Count - 1; i >= 0; --i)
             {
                 var card = candidates[i];
                 if (card.anchor != anchor || card.name != name) continue;
+                if (allowGrace && card.accepted)
+                {
+                    if (card.grace <= 0f) card.grace = LossGraceSeconds;
+                    return;
+                }
                 candidates.RemoveAt(i);
                 Reset(card);
             }
@@ -49,6 +60,15 @@ namespace SolarSystemAR
 
         public void Tick(Transform camera, float deltaTime)
         {
+            for (int i = candidates.Count - 1; i >= 0; --i)
+            {
+                var held = candidates[i];
+                if (held.grace <= 0f) continue;
+                held.grace -= deltaTime;
+                if (held.grace > .00001f && held.anchor != null) continue;
+                candidates.RemoveAt(i);
+                Reset(held);
+            }
             if (candidates.Count == 0 || camera == null) return;
             // Sample all original image anchors after Vuforia has updated the poses.
             // A user may have dragged or scaled the rendered planet independently.
@@ -72,7 +92,7 @@ namespace SolarSystemAR
             }
             foreach (var card in candidates)
             {
-                if (card.accepted || card.center.z <= 0) continue;
+                if (card.accepted || card.grace > 0f || card.center.z <= 0) continue;
                 string blocker = null;
                 foreach (var other in candidates)
                     if (other.accepted && SameLocation(card.center, other.center))

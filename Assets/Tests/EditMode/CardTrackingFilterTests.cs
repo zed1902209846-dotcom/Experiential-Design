@@ -55,6 +55,57 @@ namespace SolarSystemAR.Tests
         }
 
         [Test]
+        public void BriefOcclusionDoesNotRestartOrDuplicateAConfirmedCard()
+        {
+            var card = See("venus",0);
+            int confirmations = 0;
+            filter.Found += (_, __) => confirmations++;
+            Advance();
+            filter.End("venus", card, true);
+            Advance(5);
+            CollectionAssert.AreEqual(new[] { "venus" }, visible);
+            filter.Begin("venus", card, null);
+            Advance();
+            Assert.AreEqual(1, confirmations);
+            filter.End("venus", card, true);
+            Advance(6);
+            Assert.IsEmpty(visible);
+            filter.Begin("venus", card, null);
+            Advance(5);
+            Assert.IsEmpty(visible);
+            Advance();
+            Assert.AreEqual(2, confirmations);
+        }
+
+        [Test]
+        public void UnconfirmedCardCannotUseGraceToAccumulateShortSightings()
+        {
+            var card = See("saturn",0);
+            for (int i=0; i<4; i++)
+            {
+                Advance(6);
+                filter.End("saturn", card, true);
+                Advance(2);
+                filter.Begin("saturn", card, null);
+            }
+            Assert.IsEmpty(visible);
+        }
+
+        [Test]
+        public void LostCardCannotHoldAReplacementOrInterruptItsNeighbours()
+        {
+            var old = See("venus",0);
+            See("earth",.06f);
+            Advance();
+            filter.End("venus",old,true);
+            See("mars",0);
+            Advance(6);
+            CollectionAssert.AreEqual(new[] { "earth" }, visible);
+            Advance();
+            CollectionAssert.AreEquivalent(new[] { "earth","mars" }, visible);
+        }
+
+        [Test]
         public void SunAndVenusRejectLongLivedDuplicatesEvenAtDifferentDepths()
         {
             See("sun", -.05f);

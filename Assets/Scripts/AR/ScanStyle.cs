@@ -32,6 +32,16 @@ namespace SolarSystemAR
             : Mathf.Min(Scale(safe), (safe.width - Gutter(safe)*2)/1090f);
         public static float DockHeight(Rect safe) => (Compact(safe) ? 200f : 118f) * DockScale(safe);
         public static float Bottom(Rect safe) => Gutter(safe) + DockHeight(safe) + 16f;
+        // Use the guide's space, leaving Move, Spin and Return accessible.
+        public static Rect LabStrip(Rect safe)
+        {
+            float pad = Gutter(safe), scale = DockScale(safe);
+            float inner = safe.width - 2 * pad;
+            bool narrow = Compact(safe);
+            float width = narrow ? inner : (Mathf.Min(860, inner / scale - 295) - 410) * scale;
+            return new Rect(safe.xMin + pad, safe.yMin + pad + (narrow ? 112 : 9) * scale,
+                width, (narrow ? 88 : 100) * scale);
+        }
         // Both canvases use the same Expand coordinates. On narrow screens the
         // toolbar sits above the experiment, still against the right edge.
         public const float ToolWidth = 270f;
