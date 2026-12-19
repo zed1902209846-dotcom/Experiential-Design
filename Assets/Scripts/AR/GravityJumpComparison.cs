@@ -496,6 +496,7 @@ namespace SolarSystemAR
             string secondName = second.info.display;
             cardA.label.text = firstName + (result ? "\n" + PlanetLab.Format(experiment, a) : "");
             cardB.label.text = secondName + (result ? "\n" + PlanetLab.Format(experiment, b) : "");
+            cardSame.label.text = MuseumLabCopy.Tie(experiment);
             string winner = round.Answer == GravityGuess.First ? firstName : secondName;
             bool tie = round.Answer == GravityGuess.Same;
             prompt.text = result ? MuseumLabCopy.Result(experiment, winner, tie)
