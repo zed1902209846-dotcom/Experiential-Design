@@ -28,7 +28,7 @@ namespace SolarSystemAR.EditorTools
             public string go, target, prefab, card, content, ds;
             public float w, h, dia;
 
-            public PlanetDef(string go, string target, float w, float h, string prefab, string card, string content, float dia = PlanetDia, string ds = "SolarCards")
+            public PlanetDef(string go, string target, float w, float h, string prefab, string card, string content, float dia = PlanetDia, string ds = "Vuforia/SolarCards.xml")
             {
                 this.go = go; this.target = target; this.w = w; this.h = h;
                 this.prefab = prefab; this.card = card; this.content = content;
@@ -44,7 +44,7 @@ namespace SolarSystemAR.EditorTools
         static readonly PlanetDef[] Defs =
         {
             new PlanetDef("EarthTarget_V",   "earth",   CardW, CardW * 1.3361343f, "Earth.prefab",       "EarthCard.jpg",   "EarthContent"),
-            new PlanetDef("VenusTarget_V",   "venus1",  CardW, CardW * 0.9375f,     "Venus.prefab",      "VenusCard.jpg",   "VenusContent", PlanetDia, "Vuforia/VenusCard.xml"),
+            new PlanetDef("VenusTarget_V",   "venus",   CardW, 0.064459f,         "Venus.prefab",      "VenusCard.jpg",   "VenusContent", PlanetDia, "Vuforia/ARSolarsystem.xml"),
             new PlanetDef("JupiterTarget_V", "jupiter", CardW, CardW * 1.1146953f, "Jupiter.prefab",     "JupiterCard.jpg", "JupiterContent"),
             new PlanetDef("MarsTarget_V",    "mars",    CardW, CardW * 1.0070423f, "Mars.prefab",        "MarsCard.jpg",    "MarsContent"),
             new PlanetDef("MercuryTarget_V", "mercury", CardW, CardW * 1.0404414f, "Mercury.prefab",     "MercuryCard.jpg", "MercuryContent"),
@@ -231,7 +231,7 @@ namespace SolarSystemAR.EditorTools
             SetString(so, "mDataSetPath", ds);
             SetFloat(so, "mWidth", w);
             SetFloat(so, "mHeight", h);
-            SetFloat(so, "mAspectRatio", w / h);
+            SetFloat(so, "mAspectRatio", h / w);
             SetBool(so, "mInitializedInEditor", true);
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(itb);

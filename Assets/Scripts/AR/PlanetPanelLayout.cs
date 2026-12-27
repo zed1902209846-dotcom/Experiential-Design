@@ -11,6 +11,20 @@ namespace SolarSystemAR
         private const float SwitchPenalty = 80f;
         private const float FollowSlow = 5f, FollowFast = 28f, FollowFastDistance = 120f;
 
+        // Reserve the entire docked edge so the layer labels and their detail box
+        // cannot slip behind the drawer, even while it expands or tracking moves.
+        public static Rect CutawayArea(Rect safe, Rect drawer)
+        {
+            if (drawer.height <= 0 || drawer.width <= 0) return safe;
+            if (drawer.width > safe.width * .6f)
+                safe.yMin = Mathf.Clamp(drawer.yMax + 8f, safe.yMin, safe.yMax);
+            else if (drawer.center.x > safe.center.x)
+                safe.xMax = Mathf.Clamp(drawer.xMin - 20f, safe.xMin, safe.xMax);
+            else
+                safe.xMin = Mathf.Clamp(drawer.xMax + 20f, safe.xMin, safe.xMax);
+            return safe;
+        }
+
         public static bool PlaceOverlay(Rect safe, IList<Rect> obstacles, Vector2 preferred, Vector2 minimum, out Rect rect)
         {
             return FindSpace(FreeSpace(safe, obstacles, PlanetGap), new Rect(safe.center.x, safe.yMin, 0, 0),
@@ -73,7 +87,7 @@ namespace SolarSystemAR
             var free = FreeSpace(safe, planets, PlanetGap);
             foreach (var panel in occupied)
                 if (panel.width > 0 && panel.height > 0) Subtract(free, Expand(panel, PanelGap));
-            return FindSpace(free, target, new Vector2(180, 48), new Vector2(180, 48), out rect, previousOffset);
+            return FindSpace(free, target, new Vector2(220, 80), new Vector2(180, 64), out rect, previousOffset);
         }
 
         /// 让显示位置平滑地追向布局位置：几像素的追踪抖动被大幅削弱，大幅移动（换边、快速移动设备）仍然跟得紧。
@@ -83,6 +97,77 @@ namespace SolarSystemAR
             if (distance < 0.01f) return target;
             float rate = Mathf.Lerp(FollowSlow, FollowFast, distance / FollowFastDistance);
             return Vector2.Lerp(shown, target, 1f - Mathf.Exp(-rate * Mathf.Max(0f, deltaTime)));
+        }
+
+        /// 面板离开星球多远就该挪过去（画布单位，面板近边到星球近边）。
+        public const float MaxPanelDrift = 110f;
+
+        /// 资料面板防抖：上一帧的位置只要仍然合适（在安全区内、不压住星球和其他面板、离星球不太远）
+        /// 就原地不动，手抖和识别抖动都不会带着面板晃；位置不再合适时才平滑滑到新的布局位置，
+        /// 滑动过程中不中途停下。moving 记录是否正在滑动，由调用方每帧保存。
+        public static Rect Steady(Rect shown, Rect target, Rect safe, Rect planet, IList<Rect> obstacles,
+            IList<Rect> occupied, ref bool moving, float deltaTime)
+        {
+            // 尺寸变化（同时打开的面板数变了）直接采用新尺寸，保持中心不跳。
+            if (Mathf.Abs(shown.width - target.width) > 0.5f || Mathf.Abs(shown.height - target.height) > 0.5f)
+                shown = new Rect(shown.center - target.size * 0.5f, target.size);
+            if (!moving && StillFits(shown, safe, planet, obstacles, occupied)) return shown;
+            moving = true;
+            var center = Follow(shown.center, target.center, deltaTime);
+            if (Vector2.Distance(center, target.center) < 1f)
+            {
+                moving = false;
+                return target;
+            }
+            return new Rect(center - target.size * 0.5f, target.size);
+        }
+
+        public static bool StillFits(Rect rect, Rect safe, Rect planet, IList<Rect> obstacles, IList<Rect> occupied)
+        {
+            const float tolerance = 1f;
+            if (rect.xMin < safe.xMin - tolerance || rect.yMin < safe.yMin - tolerance
+                || rect.xMax > safe.xMax + tolerance || rect.yMax > safe.yMax + tolerance) return false;
+            // 比布局时的间距放宽一半，留出抖动余量。
+            foreach (var obstacle in obstacles)
+                if (rect.Overlaps(Expand(obstacle, PlanetGap * 0.5f))) return false;
+            foreach (var other in occupied)
+                if (rect.Overlaps(Expand(other, PanelGap * 0.5f))) return false;
+            float dx = Mathf.Max(0f, Mathf.Max(planet.xMin - rect.xMax, rect.xMin - planet.xMax));
+            float dy = Mathf.Max(0f, Mathf.Max(planet.yMin - rect.yMax, rect.yMin - planet.yMax));
+            return Mathf.Sqrt(dx * dx + dy * dy) <= MaxPanelDrift;
+        }
+
+        /// 小范围抖动不跟：目标离显示位置不超过 deadZone 时保持不动；超过后平滑追上并在到位后重新静止。
+        public static Vector2 Hold(Vector2 shown, Vector2 target, float deadZone, ref bool moving, float deltaTime)
+        {
+            if (!moving && Vector2.Distance(shown, target) <= deadZone) return shown;
+            moving = true;
+            var next = Follow(shown, target, deltaTime);
+            if (Vector2.Distance(next, target) < 1f)
+            {
+                moving = false;
+                return target;
+            }
+            return next;
+        }
+
+        /// 引出标签沿一列排开：每个标签尽量和它指向的点同一高度（引线接近水平、不交叉），
+        /// 彼此至少间隔 pitch，并整体限制在 [bottom, top] 内。desired 按从上到下的顺序给出中心高度。
+        public static float[] SpreadColumn(IList<float> desired, float pitch, float bottom, float top)
+        {
+            int n = desired.Count;
+            var y = new float[n];
+            if (n == 0) return y;
+            // 放不下时压缩间距，保证全部在范围内。
+            pitch = Mathf.Min(pitch, Mathf.Max(0f, top - bottom) / n);
+            float half = pitch * 0.5f;
+            for (int i = 0; i < n; i++)
+            {
+                // 每个位置的上下限都给后面（下面）的标签留够空间，所以一次从上往下排就不会挤出底边。
+                y[i] = Mathf.Clamp(desired[i], bottom + half + pitch * (n - 1 - i), top - half - pitch * i);
+                if (i > 0) y[i] = Mathf.Min(y[i], y[i - 1] - pitch);
+            }
+            return y;
         }
 
         private static List<Rect> FreeSpace(Rect safe, IList<Rect> planets, float gap)

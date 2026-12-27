@@ -140,6 +140,18 @@ namespace SolarSystemAR
 {
     internal static class MuseumLabCopy
     {
+        /// 中间“打平”选项按实验换说法，避免四个实验都显示 Same height。
+        public static string Tie(LabExperiment experiment)
+        {
+            switch (experiment)
+            {
+                case LabExperiment.Day: return "Same day";
+                case LabExperiment.Year: return "Same year";
+                case LabExperiment.Size: return "Same size";
+                default: return "Same height";
+            }
+        }
+
         public static string Tab(LabExperiment experiment)
         {
             switch (experiment)

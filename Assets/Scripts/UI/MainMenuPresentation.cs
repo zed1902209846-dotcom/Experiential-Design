@@ -3,18 +3,25 @@ using UnityEngine.UI;
 
 namespace SolarSystemAR
 {
-    /// Places the museum introduction and scan entry inside the available screen area.
-    [ExecuteAlways]
     public class MainMenuPresentation : MonoBehaviour
     {
         [SerializeField] private Image artwork;
         [SerializeField] private Button entry;
-        private RectTransform artworkArea;
-        private Text title;
-        private Text instruction;
+        private static readonly Color Ink = new Color32(29, 46, 83, 255);
+        public static readonly Color Cream = new Color32(255, 250, 241, 255);
+        private Canvas root;
+        private RectTransform canvas;
+        private Sprite capsule;
+        private MainMenuArtwork illustration;
+        private Text title, instruction, startLabel;
+        private Image face;
+        private ScanEntryIcon icon;
+        private Shadow shadow;
         private Rect previousCanvas, previousSafe;
-        private bool dirty = true;
+        private float previousScale;
+        private bool opening;
 
+        // The scene also shows the original full cover as a preview in Edit mode.
         public void Configure(Image background, Button start)
         {
             artwork = background;
@@ -25,98 +32,123 @@ namespace SolarSystemAR
             if (fitter == null) fitter = artwork.gameObject.AddComponent<AspectRatioFitter>();
             fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             if (artwork.sprite != null) fitter.aspectRatio = artwork.sprite.rect.width / artwork.sprite.rect.height;
-            dirty = true;
+        }
+
+        private void Start()
+        {
+            root = artwork.canvas.rootCanvas;
+            canvas = (RectTransform)root.transform;
+            var source = artwork.sprite.texture;
+            var fitter = artwork.GetComponent<AspectRatioFitter>();
+            if (fitter != null) fitter.enabled = false;
+            artwork.sprite = null;
+            artwork.color = Cream;
+            Stretch(artwork.rectTransform);
+
+            illustration = ScanStyle.RectOf("Clay illustration", canvas).gameObject.AddComponent<MainMenuArtwork>();
+            illustration.texture = source;
+            illustration.raycastTarget = false;
+            Stretch(illustration.rectTransform);
+            title = Label(canvas, "Title", "Astro<color=#0F686B>Scape</color>", ScanStyle.Title);
+            instruction = Label(canvas, "Instruction", "Scan a planet card to bring it to life.", ScanStyle.Body);
+            face = entry.image;
+            // Slice only the two middle pixels of the shared circle, so the ends stay round.
+            var circle = LabSkin.Circle;
+            float border = circle.rect.width * .5f - 1;
+            capsule = Sprite.Create(circle.texture, circle.rect, Vector2.one * .5f, 100f, 0,
+                SpriteMeshType.FullRect, Vector4.one * border);
+            face.sprite = capsule;
+            face.type = Image.Type.Sliced;
+            face.color = Color.white;
+            shadow = face.gameObject.AddComponent<Shadow>();
+            shadow.effectColor = new Color32(48, 166, 140, 160);
+            icon = ScanStyle.RectOf("Scan brackets", entry.transform).gameObject.AddComponent<ScanEntryIcon>();
+            icon.color = Ink;
+            icon.raycastTarget = false;
+            startLabel = Label(entry.transform, "Start label", "Start scanning", ScanStyle.Title);
+            entry.transform.SetAsLastSibling();
+
+            var colors = entry.colors;
+            colors.normalColor = new Color32(143, 234, 202, 255);
+            colors.highlightedColor = new Color32(161, 243, 213, 255);
+            colors.selectedColor = colors.normalColor;
+            colors.pressedColor = new Color32(88, 211, 178, 255);
+            colors.disabledColor = new Color32(191, 236, 221, 255);
+            colors.fadeDuration = .065f;
+            face.canvasRenderer.SetColor(colors.normalColor);
+            entry.colors = colors;
             ApplyLayout();
         }
 
-        private void OnEnable() { dirty = true; }
-        private void LateUpdate() { ApplyLayout(); }
+        private void OnDestroy()
+        {
+            if (capsule != null) Destroy(capsule);
+        }
+
+        private void LateUpdate() => ApplyLayout();
 
         private void ApplyLayout()
         {
-            if (!Application.isPlaying || artwork == null || entry == null || artwork.canvas == null) return;
-            var root = artwork.canvas.rootCanvas;
-            var canvas = (RectTransform)root.transform;
             var safe = Screen.safeArea;
-            if (!dirty && canvas.rect == previousCanvas && safe == previousSafe) return;
-            var camera = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, safe.min, camera, out var min)
-                || !RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, safe.max, camera, out var max)) return;
-
-            if (title == null) CreateMuseumContent(canvas);
+            float scale = root.scaleFactor;
+            if (previousCanvas == canvas.rect && previousSafe == safe && previousScale == scale) return;
+            Rect area = ScanStyle.Safe(canvas);
+            if (area.width <= 0 || area.height <= 0) return;
             previousCanvas = canvas.rect;
             previousSafe = safe;
-            dirty = false;
-
-            float width = max.x - min.x;
-            float height = max.y - min.y;
-            bool landscape = width > height * 1.12f;
-            Rect canvasRect = canvas.rect;
-            Rect artRect = landscape
-                ? Rect.MinMaxRect(min.x, canvasRect.yMin, min.x + width * .51f, canvasRect.yMax)
-                : canvasRect;
-            Position(artworkArea, canvasRect, artRect.center.x, artRect.yMin, artRect.width, artRect.height);
-
-            const float copyHeight = 339f;
-            float copyCenter = landscape ? max.x - width * .24f : (min.x + max.x) * .5f;
-            float copyWidth = Mathf.Min(width * (landscape ? .44f : .87f), 880f);
-            float copyBottom = landscape
-                ? min.y + Mathf.Max(42f, (height - copyHeight) * .5f)
-                : min.y + Mathf.Max(40f, height * .026f);
-            copyBottom += Mathf.Min(72f, height * .045f);
-            Position((RectTransform)entry.transform, canvasRect, copyCenter, copyBottom, Mathf.Min(420f, copyWidth), 108f);
-            Position(instruction.rectTransform, canvasRect, copyCenter, copyBottom + 128f, copyWidth, 105f);
-            Position(title.rectTransform, canvasRect, copyCenter, copyBottom + 234f, copyWidth, 105f);
+            previousScale = scale;
+            var layout = new MainMenuLayout(area);
+            illustration.SetLayout(layout);
+            Fit(title, layout.Title);
+            Fit(instruction, layout.Instruction);
+            Place(face.rectTransform, layout.Button);
+            float height = layout.Button.height;
+            face.pixelsPerUnitMultiplier = capsule.rect.height / height;
+            shadow.effectDistance = new Vector2(0, -height * .045f);
+            LayoutLabel();
         }
 
-        private void CreateMuseumContent(RectTransform canvas)
+        public void SetOpening(bool value)
         {
-            artworkArea = Child("Artwork Area", canvas);
-            artworkArea.SetAsFirstSibling();
-            artwork.transform.SetParent(artworkArea, false);
-
-            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            title = Label(canvas, "MuseumTitle", Application.productName, font, 78, Color.white);
-            title.fontStyle = FontStyle.Bold;
-            instruction = Label(canvas, "MuseumStartInstruction",
-                "Scan a planet card to bring it to life.", font, 39,
-                new Color(.77f, .88f, .97f));
-
-            var icon = entry.GetComponent<ScanEntryIcon>();
-            if (icon != null) icon.enabled = false;
-            var face = Child("MuseumStartFace", entry.transform).gameObject.AddComponent<Image>();
-            Stretch(face.rectTransform);
-            face.sprite = LabSkin.Solid;
-            face.type = Image.Type.Sliced;
-            face.color = new Color(.38f, .89f, 1f);
-            entry.targetGraphic = face;
-            var label = Label(face.transform, "MuseumStartLabel", "Start scanning", font, 48,
-                new Color(.025f, .075f, .12f));
-            label.fontStyle = FontStyle.Bold;
-            Stretch(label.rectTransform);
-            entry.transform.SetAsLastSibling();
+            opening = value;
+            entry.interactable = !opening;
+            icon.enabled = !opening;
+            startLabel.text = opening ? "Opening scanner…" : "Start scanning";
+            LayoutLabel();
         }
 
-        private static Text Label(Transform parent, string name, string value, Font font, int size, Color color)
+        private void LayoutLabel()
         {
-            var text = Child(name, parent).gameObject.AddComponent<Text>();
+            Rect button = face.rectTransform.rect;
+            float side = button.height * .49f;
+            float gap = button.height * .25f;
+            float offset = opening ? 0 : (side + gap) * .5f;
+            float width = Mathf.Min(button.width * .82f - 2 * offset, button.height * 3.38f);
+            Fit(startLabel, new Rect(offset - width * .5f, -button.height * .30f, width, button.height * .60f));
+            ScanStyle.Place(icon.rectTransform, -(startLabel.preferredWidth + gap) * .5f, 0, side, side);
+        }
+
+        private static void Fit(Text text, Rect bounds)
+        {
+            // Measure the actual font at a fixed size to avoid cumulative rounding on rotation.
+            text.fontSize = 100;
+            float size = 100 * bounds.width / Mathf.Max(text.preferredWidth, 1f);
+            text.fontSize = Mathf.Max(1, Mathf.FloorToInt(Mathf.Min(size, bounds.height * 1.26f)));
+            Place(text.rectTransform, bounds);
+        }
+
+        private static Text Label(Transform parent, string name, string message, Font font)
+        {
+            var text = ScanStyle.RectOf(name, parent).gameObject.AddComponent<Text>();
             text.font = font;
-            text.text = value;
-            text.fontSize = size;
-            text.color = color;
+            text.text = message;
+            text.color = Ink;
             text.alignment = TextAnchor.MiddleCenter;
-            text.resizeTextForBestFit = true;
-            text.resizeTextMinSize = size * 3 / 4;
-            text.resizeTextMaxSize = size;
+            text.alignByGeometry = true;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
             text.raycastTarget = false;
             return text;
-        }
-
-        private static RectTransform Child(string name, Transform parent)
-        {
-            var host = new GameObject(name, typeof(RectTransform));
-            host.transform.SetParent(parent, false);
-            return host.GetComponent<RectTransform>();
         }
 
         private static void Stretch(RectTransform rect)
@@ -126,12 +158,11 @@ namespace SolarSystemAR
             rect.offsetMin = rect.offsetMax = Vector2.zero;
         }
 
-        private static void Position(RectTransform rect, Rect canvas, float center, float bottom, float width, float height)
+        private static void Place(RectTransform rect, Rect bounds)
         {
-            rect.anchorMin = rect.anchorMax = Vector2.zero;
-            rect.pivot = new Vector2(.5f, 0f);
-            rect.sizeDelta = new Vector2(width, height);
-            rect.anchoredPosition = new Vector2(center - canvas.xMin, bottom - canvas.yMin);
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, .5f);
+            rect.sizeDelta = bounds.size;
+            rect.anchoredPosition = bounds.center;
         }
     }
 }

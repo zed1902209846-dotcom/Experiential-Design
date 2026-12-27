@@ -13,6 +13,15 @@ namespace SolarSystemAR
         private Vuforia.ObserverBehaviour observer;
         private string trackedTargetName;
 
+        private void Awake()
+        {
+            // ScanScene creates its own models. The stock handler otherwise switches
+            // off renderers and colliders before our brief occlusion grace can run.
+            if (gameObject.scene.name == SceneNavigator.Scan &&
+                GetComponent("DefaultObserverEventHandler") is Behaviour handler)
+                handler.enabled = false;
+        }
+
         private void OnEnable()
         {
             observer = GetComponent<Vuforia.ObserverBehaviour>();
@@ -30,26 +39,33 @@ namespace SolarSystemAR
         private void OnStatusChanged(Vuforia.ObserverBehaviour behaviour, Vuforia.TargetStatus status)
         {
             // Extended tracking can retain a pose after the physical card leaves the camera view.
-            SetTrackedTarget(status.Status == Vuforia.Status.TRACKED ? behaviour.TargetName : null);
+            Debug.Log($"Target status: {behaviour.TargetName} {status.Status} -- {status.StatusInfo}");
+            SetTrackedTarget(status.Status == Vuforia.Status.TRACKED ? behaviour.TargetName : null, true);
         }
 
-        private void SetTrackedTarget(string targetName)
+        private void SetTrackedTarget(string targetName, bool allowGrace = false)
         {
             if (trackedTargetName == targetName) return;
             string previousTargetName = trackedTargetName;
             trackedTargetName = targetName;
-            if (!string.IsNullOrEmpty(previousTargetName)) Notify(false, previousTargetName);
-            if (!string.IsNullOrEmpty(targetName)) Notify(true, targetName);
+            if (!string.IsNullOrEmpty(previousTargetName)) Notify(false, previousTargetName, true, allowGrace);
+            if (!string.IsNullOrEmpty(targetName)) Notify(true, targetName, true);
         }
 #endif
 
-        private void Notify(bool found, string targetName)
+        private void Notify(bool found, string targetName, bool fromCamera = false, bool allowGrace = false)
         {
             var scan = FindFirstObjectByType<ScanController>(FindObjectsInactive.Include);
             if (scan != null)
             {
                 var content = GetComponentInChildren<ScanPlanetContent>(true);
-                if (found) scan.OnTrackingFound(targetName, content);
+                // Editor menu simulations have no camera pose and share the scene origin.
+                if (fromCamera)
+                {
+                    if (found) scan.Tracking.Begin(targetName, transform, content);
+                    else scan.Tracking.End(targetName, transform, allowGrace && scan.AllowOcclusion);
+                }
+                else if (found) scan.OnTrackingFound(targetName, content);
                 else scan.OnTrackingLost(targetName, content);
             }
             var legacy = FindFirstObjectByType<PlanetScanController>(FindObjectsInactive.Include);

@@ -24,6 +24,7 @@ namespace SolarSystemAR
         private int firstTouchId;
         private int secondTouchId;
         private bool pinching;
+        public PlanetAnnotations Owner { private get; set; }
         private bool resizeReported;
         private bool blockedUntilRelease;
         private PointerEventData pointer;
@@ -67,11 +68,11 @@ namespace SolarSystemAR
             }
 
             // 一指松开后重新建立基准；三指操作不参与缩放。
-            if (count != 2)
+            if (count != 2 || (Owner != null && Owner.InputBlocked))
             {
                 if (gestureOwner == this) gestureOwner = null;
                 pinching = false;
-                blockedUntilRelease = count > 2;
+                blockedUntilRelease = count >= 2;
                 return;
             }
 

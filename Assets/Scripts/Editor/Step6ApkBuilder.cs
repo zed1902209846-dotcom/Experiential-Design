@@ -27,13 +27,10 @@ namespace SolarSystemAR.EditorTools
         static void Build(System.Text.StringBuilder log)
         {
             // 0. 模块检查
-            var moduleDir = Path.Combine(EditorApplication.applicationContentsPath, "PlaybackEngines", "AndroidPlayer");
-            if (!Directory.Exists(moduleDir)) { log.AppendLine("FATAL: AndroidPlayer module missing"); return; }
-            foreach (var sub in new[] { "SDK", "NDK", "OpenJDK" })
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android))
             {
-                bool ok = Directory.Exists(Path.Combine(moduleDir, sub));
-                log.AppendLine(sub + ": " + (ok ? "OK" : "MISSING"));
-                if (!ok) { log.AppendLine("FATAL: missing " + sub); return; }
+                log.AppendLine("FATAL: AndroidPlayer module missing");
+                return;
             }
 
             // 1. 场景列表
@@ -49,7 +46,10 @@ namespace SolarSystemAR.EditorTools
             // 2. Player 设置（幂等）
             PlayerSettings.companyName = "TaylorUniversity";
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.taylor.arsolarsystem");
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            PlayerSettings.allowedAutorotateToPortrait = true;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel29;
@@ -58,7 +58,8 @@ namespace SolarSystemAR.EditorTools
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android,
                 new UnityEngine.Rendering.GraphicsDeviceType[] { UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
             log.AppendLine("pkg: " + PlayerSettings.GetApplicationIdentifier(BuildTargetGroup.Android)
-                         + " | il2cpp+arm64+portrait | minSdk=" + (int)PlayerSettings.Android.minSdkVersion);
+                         + " | il2cpp+arm64+" + PlayerSettings.defaultInterfaceOrientation
+                         + " | minSdk=" + (int)PlayerSettings.Android.minSdkVersion);
 
             // 3. 构建
             Directory.CreateDirectory(Path.GetDirectoryName(ApkPath));
