@@ -1,6 +1,26 @@
 # AstroScape
 
-An Android augmented reality learning app built with Unity and Vuforia. Scan physical planet cards to explore interactive 3D planets, read short profiles, and compare gravity through a shared jumping experiment. The project is being developed for hands-on learning in a museum setting.
+AstroScape is an augmented reality card table for an astronomy museum, built with Unity and Vuforia for Android tablets and phones. Visitors place printed planet cards in front of the camera, guess what will happen, and then test the guess with the cards.
+
+It was made as a student project for the Experiential Design module at Taylor's University.
+
+**[Watch the final demo on YouTube](https://youtu.be/N4fbiir-VyE)** (4:27, English subtitles)
+
+![AstroScape home screen](Presentation/MainMenu-Unity/TabletLandscape.png)
+
+| Look inside Earth and the Sun | Move the Sun card to make day and night |
+| --- | --- |
+| ![Earth cut open with its four layers labelled](docs/images/inside.jpg) | ![Earth card lit from the side by the Sun card](docs/images/sunlight.jpg) |
+| **Guess where you can jump higher** | **Answer the quiz with cards** |
+| ![Two figures jumping on Earth and Mars](docs/images/jump.jpg) | ![Quiz panel confirming that Mercury is closest to the Sun](docs/images/quiz.jpg) |
+
+## What visitors can do
+
+- **Explore one card.** Move, spin, and resize a 3D planet, then open its facts.
+- **Look inside.** Cut open Earth or the Sun to see its layers at real proportions.
+- **Make day and night.** Add the Sun card, and it lights the planets around it.
+- **Compare two planets.** Guess, watch, and check the result in four Planet Lab experiments: jump height, day length, year length, and size.
+- **Take the quiz.** Answer three questions about distance from the Sun by placing cards on the table.
 
 ## Requirements
 
@@ -9,8 +29,8 @@ An Android augmented reality learning app built with Unity and Vuforia. Scan phy
 | Unity | 6.3 LTS, `6000.3.23f1` |
 | Render pipeline | Universal Render Pipeline 17.3.0 |
 | AR SDK | Vuforia Engine 11.4.4, installed from the local `.tgz` package |
-| Input | Input System 1.20 |
-| Build target | Android |
+| Input | Input System 1.20.0 |
+| Device | Android 10 (API 29) or later, ARM64, supported by Vuforia |
 
 Install Git LFS before cloning so that binary assets and the Vuforia package download correctly:
 
@@ -21,186 +41,168 @@ cd Experiential-Design
 git lfs pull
 ```
 
-Open the cloned folder in Unity `6000.3.23f1` and allow package resolution and asset import to finish. Android builds require the Android Build Support module, SDK, NDK, and OpenJDK supplied through Unity Hub.
+Open the cloned folder in Unity `6000.3.23f1` and let package resolution and asset import finish. Android builds also need the Android Build Support module, SDK, NDK, and OpenJDK from Unity Hub.
 
 ## Run the app
 
-1. Open `Assets/Scenes/App/MainMenuScene.unity`, the first scene in Build Settings.
+1. Open `Assets/Scenes/App/MainMenuScene.unity`, the first scene in the build.
 2. Tap **Start scanning** to enter `ScanScene`.
-3. Place one whole planet card in the scanner frame. Tap the planet for its AR profile.
-4. Place a different planet card next to the first, with both cards in view. The Gravity Lab opens at the bottom.
-5. Pick an answer, start the experiment, and read the explanation after it finishes. Tap **End experience** to return to the home screen.
+3. Fit one whole planet card inside the scanner frame. Tap the planet for its facts.
+4. Place a second planet card next to the first, with both in view. Planet Lab opens at the bottom.
+5. Pick an answer, start the experiment, and read the explanation. Tap **Try again** for another round or **End experience** to return to the home screen.
 
-The home screen uses the illustration in `Assets/UI/HomeArtwork.png`. The artwork retains its aspect ratio, and the title, guide, and scan button adapt to the screen's safe area.
+AR recognition needs a compatible Android device or a webcam configured for Unity Play Mode. The editor's tracking simulation exercises the interaction logic, but it does not replace testing with printed cards.
 
-AR recognition requires a compatible Android device or a configured webcam in Unity Play Mode. Editor tracking simulations can exercise the interaction logic, but they do not replace testing physical cards on a phone.
+### The cards
 
-## Planet interactions
+The app recognizes a set of 60 mm wide printed cards: the eight planets, the Sun, and a Solar System overview. The Sun and Neptune are printed on two sides of the same card, so they cannot be on the table together.
 
-`ScanScene` supports up to five different tracked cards at once. Hold a card in view for about 0.3 seconds to confirm it. Explore allows 0.2 seconds for a confirmed card to reappear after a brief obstruction. Quiz removes lost cards immediately. When two detections share a location, the first confirmed target keeps its place. The other must stay clear for another 0.3 seconds. Moving a virtual planet does not move the card's tracking anchor.
+Venus uses the `venus` target in `Assets/StreamingAssets/Vuforia/ARSolarsystem.xml`. The other nine targets use `SolarCards.xml` in the same folder. Reference images of the targets are in `Assets/Editor/Vuforia/ImageTargetTextures`.
 
-The star demonstrates scanning, dragging and pinching once per scanner visit. With three or more cards and a pair of planets available, the lab starts compact. Tap **Planet Lab** to open it or use the down arrow to fold it. With three or more eligible planets, tap **Pick two**, then tap two planets or name labels. Tap the first again to deselect it, or tap **Cancel** to keep the current pair. Outside selection mode, taps still open the facts drawer.
+## Explore
 
-Venus uses the full printed card in `Vuforia/ARSolarsystem.xml` (`venus`). The other nine targets use `Vuforia/SolarCards.xml`. For a device check, scan Venus alone, add the Sun, then remove both. The two labels should read **Venus** and **Sun**. The comparison panel stays closed because only one card is a planet. In the Android Unity logs, `Target status:` records Vuforia observations and `[CardScan]` records confirmation and overlap filtering.
+`ScanScene` tracks up to five cards at once. A star guide demonstrates scanning, dragging, and pinching on each visit to the scanner. The **?** button opens the instructions at any time.
 
 | Action | Result |
 | --- | --- |
-| Tap a planet or its name | Open its English AR information panel |
-| Drag a planet with one finger | Rotate it; automatic rotation pauses during the drag |
-| Release the drag | Resume automatic rotation |
-| Pinch with two fingers | Resize the visible planet nearest the gesture center |
-| Scroll an information panel | Read the rest of its profile |
-| Tap a panel's close icon | Close that panel independently |
+| Tap a planet or its name | Open its facts |
+| Drag with **Move** selected (default) | Slide the planet a short distance away from its card |
+| Drag with **Spin** selected | Turn the planet; automatic rotation pauses during the drag |
+| Pinch with two fingers | Resize the planet between 0.5 and 3 times its starting size |
+| Tap **Back to card** | Return a moved planet to its card |
 
-Dragging does not open the information panel. After a pinch, lift and press again to start a new rotation gesture.
+Dragging does not open the facts. After a pinch, lift and press again to start a new drag.
 
-### Readable information panels
+### Facts drawer
 
-The eight planets, Sun, and Solar System each have an Art-generated panel skin, stored in `Assets/Resources/UI/PlanetInfoPanels.png`. Titles and descriptions remain native Unity text so they can be laid out and scrolled independently of the artwork.
+Tapping a planet opens a drawer that stays fixed on the screen, so tracking noise does not shake the text. In portrait it sits near the bottom. In landscape it opens on the opposite side from the planet.
 
-The panels are world-space Canvases at the planet's depth. They follow the cards on the left side of each planet and face the camera for reading. The layout avoids visible planets, jump trajectories, other panels, and the bottom lab. If the left side lacks space, the panel can shift up or down on that side or temporarily collapse to the planet's name. It reappears with its scroll position when space opens up. Losing tracking closes the panel.
+- **Collapsed:** the planet's name, a tagline, and three highlights, such as "1,300 Earths could fit inside" for Jupiter.
+- **Expanded:** tap **More facts** or swipe up to read the full profile, then scroll. Tap **Show less** to collapse it.
+- **Several planets:** each tracked card gets a page, in the same left-to-right order as on the table. Swipe left or right to switch.
+- **With Planet Lab:** the lab shrinks to a **Planet Lab** button while the drawer is open. Tap it to return to the lab.
 
-Names, panels, and gravity figures share a stable center supplied by `ScanPlanetContent`. Imported visual geometry is centered before rotation, and a rotation-independent envelope controls placement. Rotating a planet or Saturn's rings therefore does not move the UI anchor. Moving a card and resizing a planet still update the anchor and its reserved space.
+### Look inside Earth and the Sun
 
-## Gravity Lab: guess, then jump
+The Earth and Sun drawers have a **See inside** button. The planet turns toward the camera, a quarter slice lifts away, and numbered labels appear from the surface inwards. Tap a label for a one-line explanation. Tap **Surface** to close the cutaway.
 
-When two planet cards are tracked, a stick figure stands on each selected planet.
-
-1. **Guess:** choose a planet name, or **=** for the same height.
-2. **Jump:** tap **JUMP** to launch both figures simultaneously.
-3. **Reveal:** after both figures land, see whether the prediction was correct, along with the peak heights and comparison.
-4. **Repeat:** tap **AGAIN** to make a fresh prediction.
-
-The interface uses short prompts and symbols. Heights and answers stay hidden before the reveal. Predictions and planet switching are locked during a jump. Changing the compared pair or losing a selected card resets the round; repeated tracking notifications for the same pair preserve it.
-
-When three or more planet cards are tracked, use the arrows beside the question to change the compared pair. The lab stays centered at the bottom of the screen inside the device's safe area. On phones, the action button sits below the answer choices. On wider screens, it sits beside them, leaving more vertical space for the AR view. Planet labels and information panels avoid the lab and the projected jump trajectories.
-
-### More experiments: day, year, and size
-
-The tabs at the top of the lab panel switch between four experiments. All of them use the same guess, watch, reveal round, and each needs two planet cards.
-
-| Tab | Question | What the visitor watches |
-| --- | --- | --- |
-| JUMP | Who jumps higher? | Both stick figures jump at once |
-| DAY | Whose day is shorter? | Both planets spin at their true relative speeds; Venus spins backwards |
-| YEAR | Whose year is shorter? | Both planets leave their cards and circle the Sun, the shorter year on the inner track; progress bars show the laps |
-| SIZE | Which is bigger? | The larger planet grows a little and the smaller one shrinks to its true relative diameter |
-
-Changing tab starts a fresh prediction; tabs are locked while a demonstration is running. In the YEAR experiment the planets circle the Sun card when it is on the table, and a small stand-in Sun placed between them otherwise. Orbit speeds are to scale; orbit distances are not. Planet sizes, positions, and spin speeds return to normal when the visitor taps **AGAIN**, changes tab, or changes the compared pair.
-
-### Inside the Sun and Earth
-
-The Sun and Earth information panels have a **SEE INSIDE** button. The planet turns its cut side toward the camera, then the quarter slice pushes out, lifts away and shrinks, revealing the layers inside. The layer labels then appear from the surface inwards. Tap a layer label for a one-line explanation. Tap **BACK TO SURFACE** or close the panel to fly the slice back into place; if the card leaves the view, the planet restores immediately. The timing is in `CutawayTimeline` (about 2.7 seconds to open, faster to close).
-
-| Body | Layers (outside to centre) |
+| Body | Layers, from outside to center |
 | --- | --- |
-| Earth | Crust, mantle, outer core (from 55% of the radius), inner core (19%) |
+| Earth | Crust, mantle, outer core (from 55% of the radius), inner core (from 19%) |
 | Sun | Photosphere, convective zone (from 70%), radiative zone (from 25%), core |
 
-Layer boundaries use real proportions from `PlanetLayers`. The crust and photosphere are thinner than 1% of the radius in reality, so they are drawn thicker and their labels say so. The cutaway shells come from the asset pack's `EarthNucleus` and `SunNucleus` prefabs, registered in `Assets/Resources/Cutaway/PlanetCutaways.asset`. `PlanetCutaway` paints the cut-face texture at runtime and places the labels so they avoid other cutaways and planets.
+The boundaries follow real proportions. The crust and photosphere are less than 1% of the radius in reality, so they are drawn thicker, and their explanations say so.
 
-Each layer has a numbered marker on the cut face. Its label carries the same number and colour, and its leader line uses that colour too, so visitors can match a label to its layer at a glance. Labels sit beside the planet when there is room, each at the height of its own marker, so the leader lines run almost level and never cross. If there is no room beside the planet, the labels stack above or below it.
+### Sunlight
 
-### Planet cards drawer
+When the Sun card is on the table with at least one planet, the general lighting dims and each planet is lit from the direction of the Sun card. Moving either card moves the day side. Each planet has its own light on its own rendering layer, so light meant for one planet does not reach the night side of its neighbor.
 
-Tapping a planet opens a drawer fixed to the bottom of the screen; on landscape tablets it sits in the bottom-right corner. Because it does not follow the planet, it never shakes with tracking noise and never covers the planet. The planet's name label turns cyan, so visitors can see which planet the drawer describes.
+## Planet Lab
 
-- **Collapsed:** the name, the tagline and three big numbers from `PlanetHighlights`, for example "1,300 Earths could fit inside" for Jupiter. The Sun and Earth also show the **SEE INSIDE** button.
-- **Expanded:** swipe up, or tap the card, to read About, What makes it special, Key facts, Could anything live there? and Did you know? Scroll up and down to read.
-- **More than one planet:** each planet on the table gets its own card, in the same left-to-right order as on the table. The current card sits in the middle. The cards on either side show a strip with their planet's name and an arrow, so visitors can tell there is more to swipe. Swipe left or right to switch planets. The switch springs into place with a slight bounce. The first time the drawer opens with several cards, the row nudges sideways once as a hint. Taking a planet's card off the table removes its card from the drawer, and the drawer moves to the next one.
-- **Planet lab:** while the drawer is open, the planet lab shrinks into a **PLANET LAB** button next to the EXPLORE | QUIZ switch. Tapping it closes the drawer and brings the lab back.
+Planet Lab compares two planets. Every experiment follows the same three steps: guess, watch, and see why.
 
-To compare it with the earlier floating panel beside each planet, turn off `useDrawer` on `PlanetAnnotations`. The floating panel stays where it is as long as that spot still works, and glides to a new one only when needed (`PlanetPanelLayout.Steady`). Cutaway labels ignore movements smaller than 14 canvas units (`PlanetPanelLayout.Hold`).
+| Tab | Question | What visitors watch |
+| --- | --- | --- |
+| **Jump** | Where can you jump higher? | A figure on each planet jumps at the same takeoff speed |
+| **Spin** | Which planet has a shorter day? | Both planets spin at their true relative speeds; Venus spins backwards |
+| **Orbit** | Which planet has a shorter year? | Both planets circle the Sun; orbit speeds are to scale, distances are not |
+| **Size** | Which planet is bigger? | Both planets change to their true relative diameters |
 
-### Tablets
+Results stay hidden until the demonstration ends, and the guess, tab, and planets are locked while it runs. Changing the pair or losing one of its cards starts a new round. In **Orbit**, the planets circle the Sun card if it is on the table, or a small stand-in Sun if it is not.
 
-On landscape screens (width at least 1.12 × height), the scan screen draws its overlay UI 1.45 times larger: the top bar, the EXPLORE | QUIZ switch, the quiz panel, the information panels and the cutaway labels. This keeps text and touch targets close to their phone size on a tablet. The switch sits under the BACK button, not beside the title, so it does not overlap the title on narrow phones. `LabSkin.TouchScale` holds the shared rule.
-
-## Quiz mode: which planet is it?
-
-Tap **QUIZ** in the top-right corner of the scanning screen to switch from free exploration to a three-question quiz about distance from the Sun. Tap **EXPLORE** to switch back; the Gravity Lab is hidden while the quiz runs.
-
-1. Place the **Sun** card. The quiz waits for it before accepting answers.
-2. Read the question, for example *Which planet is CLOSEST to the Sun?*
-3. Place one planet card next to the Sun. A large check or cross appears with a short explanation.
-4. A wrong answer gives a direction hint ("too close" or "too far"). After two wrong answers, the quiz reveals the correct planet.
-
-A round asks for the closest planet (Mercury), the second farthest (Uranus), and the third farthest (Saturn), in that order. Neptune shares the reverse of the Sun card, so it is never required as an answer. Only cards placed after a question appears count as answers. A card must stay in view for about 0.8 seconds before it is judged, so sweeping cards past the camera does not trigger an answer. Lift a card for more than about a second, then place it again to resubmit it. `SunQuiz` contains the question bank and rules, and `SunQuizMode` handles card detection and the on-screen panel.
+With three or more cards on the table, the lab starts folded so that it does not cover them. Tap **Planet Lab** to open it. With three or more planets, tap **Pick two** and then two planets or name labels to choose a pair, or use the arrows inside the lab.
 
 ### Physics model
 
 Both figures use the same initial upward speed, approximately **3.13 m/s**, with constant gravity and no air resistance:
 
 ```text
-height at time t = max(0, v*t - 0.5*g*t²)
-peak height      = v² / (2*g)
+height at time t  = max(0, v*t - 0.5*g*t²)
+peak height       = v² / (2*g)
 total flight time = 2*v / g
 ```
 
-Playback runs at **0.45× speed** to make the difference easier to observe. Both jumpers use a shared visual height scale; the displayed planet sizes are not proportional to their real diameters.
+This gives a peak of about **0.50 m on Earth** and **1.32 m on Mars**. Playback runs at **0.45× speed** to make the difference easier to see.
 
-For example, this launch produces a peak height of approximately **0.50 m on Earth** and **1.32 m on Mars**. Lower gravity produces a higher jump and a longer flight at the same launch speed.
+Gravity values come from the [NASA Planetary Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/index.html?level=1). They use equatorial gravity including rotation, with a 1-bar reference level for the giant planets; see the [fact sheet notes](https://nssdc.gsfc.nasa.gov/planetary/factsheet/planetfact_notes.html). Jupiter, Saturn, Uranus, and Neptune have no solid ground, so their jumps are hypothetical. The model illustrates gravity; it does not predict how high a person could really jump.
 
-Gravity values come from the [NASA Planetary Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/index.html?level=1). They use equatorial gravity including rotation, with a 1-bar atmospheric reference level for giant planets; see the [NASA fact sheet notes](https://nssdc.gsfc.nasa.gov/planetary/factsheet/planetfact_notes.html).
+## Quiz
 
-Jupiter, Saturn, Uranus, and Neptune have no solid ground to stand on. Their jump comparisons are hypothetical demonstrations at the stated reference level, which the interface notes. The Sun and Solar System overview cards do not participate in the planet gravity comparison. This idealized experiment illustrates gravity rather than predicting a person's real jumping ability.
+Tap **Quiz** at the top of the scanning screen to start, and **Explore** to go back. Planet Lab is hidden during the quiz.
+
+1. Place the **Sun** card and keep it in view.
+2. Read the question, then place one planet card next to the Sun.
+3. Hold the card still for about 0.8 seconds. A check or cross appears with a short explanation.
+4. After a wrong answer, use the "too close" or "too far" hint to try once more. A second wrong answer reveals the correct planet.
+
+Each round asks for the closest planet (Mercury), the second farthest (Uranus), and the third farthest (Saturn). Neptune is never the answer because it is on the back of the Sun card.
+
+Only cards placed after a question appears count. To submit the same card again, lift it for more than about a second and put it back.
 
 ## Android build
 
-Switch the active platform to Android in Unity's Build Profiles and confirm that the required scenes are enabled. Use Unity's Build / Build and Run workflow, or the project menu:
+Switch the active platform to Android in Build Profiles, then use Unity's normal build workflow or the project menu:
 
 ```text
 Solar System > Setup > Step6 Build Android APK
 ```
 
-The build includes two scenes: `MainMenuScene` and `ScanScene`. The shared `ScanScene` handles every card and the multi-card activities.
+The menu command applies the Android player settings and writes `Builds/Android/ARSolarSystem.apk`, with a build log beside it. Builds are not committed to this repository.
 
-The individual planet scenes in `Assets/Scenes/App` (Earth, Venus, Mercury, Mars, Jupiter, Saturn, Uranus, Neptune, Sun, and Solar System; the Earth scene's filename is `Eearth.unity`) are kept in the project but are not part of the build, because no screen in the app navigates to them. Add them back in Build Profiles together with a menu entry if they are needed.
-
-`ScanScene` keeps the screen awake while it is open and restores the device's sleep setting when the visitor leaves it.
+The app has two scenes, `MainMenuScene` and `ScanScene`. It rotates between portrait and landscape and adapts its layout to phones and tablets. `ScanScene` keeps the screen awake and restores the device's sleep setting when it closes.
 
 ## Project layout
 
 ```text
 Assets/
-  Scenes/App/          Home, scanning, and individual planet scenes
-  Scripts/AR/          Tracking, gestures, annotations, layout, and Gravity Lab
+  Scenes/App/          MainMenuScene and ScanScene
+  Scripts/AR/          Tracking, gestures, lighting, facts drawer, Planet Lab, and quiz UI
   Scripts/App/         Scene navigation
-  Scripts/Data/        Planet descriptions, statistics, and gravity data
-  Scripts/UI/          Home screen and other UI controllers
-  Scripts/Editor/      Scene generation, repair, and Android build tools
-  Tests/EditMode/      EditMode tests for the gameplay and layout logic
+  Scripts/Data/        Planet facts, experiment values, interior layers, and quiz rules
+  Scripts/UI/          Home screen
+  Scripts/Editor/      Scene setup, tracking simulation, and Android build tools
+  Tests/EditMode/      EditMode tests
   Data/                Celestial-body ScriptableObject assets
-  UI/                  Home artwork and UI textures
-  Resources/           Runtime panel atlas, figure material, and Vuforia configuration
+  UI/                  Home screen artwork and icons
+  Prefabs/             Reusable models, including Saturn's rings
+  Resources/           Runtime UI art, fonts, cutaway assets, and Vuforia configuration
   StreamingAssets/     Vuforia tracking databases (.dat / .xml)
   Settings/            URP and quality settings
-  Prefabs/             Reusable models, including Saturn's rings
-  Inguz Media Studio/The Amazing Solar System/
-                       Third-party planet meshes, textures, and materials
+  Inguz Media Studio/  Third-party planet meshes, textures, and materials
+Presentation/          Proposal, reports, UI designs, and video materials
+docs/images/           Screenshots used in this README
 ```
 
-Main interaction entry points:
+Good places to start reading:
 
-- `ScanController` routes tracking updates and activates the activities.
-- `ScanPlanetContent` creates and centers models and provides stable display bounds.
-- `PlanetAnnotations` and `PlanetPanelLayout` place readable names and profiles.
-- `PlanetTapTarget` and `PlanetPinchScale` handle rotation, taps, and resizing.
-- `GravityJumpComparison` coordinates the lab panel, the four experiments, and their animations.
-- `PlanetLab` holds each experiment's values, winner rule, and wording; `LabSkin` draws the panel's rounded shapes.
-- `GravityGuessRound` manages the guess/jump/reveal state.
-- `PlanetGravity` contains the gravity values and jump equations.
+| Script | Role |
+| --- | --- |
+| `ScanController` | Receives tracking updates and turns the activities on and off |
+| `CardTrackingFilter` | Confirms cards and rejects duplicate detections |
+| `ScanPlanetContent` | Creates and centers each planet model |
+| `PlanetTapTarget`, `PlanetPinchScale` | Tap, move, spin, and resize gestures |
+| `PlanetInfoDrawer` | Facts drawer |
+| `PlanetCutaway`, `PlanetLayers` | Interior views and their data |
+| `ARSceneLighting` | Default lighting and Sun card lighting |
+| `GravityJumpComparison`, `PlanetLab` | Planet Lab panel, animations, values, and rules |
+| `SunQuizMode`, `SunQuiz` | Quiz card detection, panel, questions, and rules |
+| `ScanStyle` | Shared colors, fonts, and layout for the scanning screen |
 
-## Validation and limitations
+### Card tracking
 
-EditMode tests in `Assets/Tests/EditMode` cover the gravity values and jump equations, the guess/jump/reveal state machine (including ties and replay), target-name lookup, and panel and label placement. Run them from **Window > General > Test Runner > EditMode**.
+A card must stay in view for about 0.3 seconds before its planet appears. In Explore, a confirmed card may disappear for 0.2 seconds, for example behind a hand, without being removed. The quiz removes lost cards immediately. If two detections share one location, the first confirmed card wins.
 
-Tracking-loss resets, pair selection, stable anchors during rotation, and home-screen navigation are not covered by automated tests. Final museum deployment still requires device testing for camera tracking, printed-card quality, touch usability, screen sizes, and performance under exhibition lighting.
+To check tracking on a device, look for `[CardScan]` in the Android Unity logs. It records confirmed cards and rejected duplicates.
+
+## Tests and limitations
+
+Run the EditMode tests from **Window > General > Test Runner > EditMode**. They cover the physics and experiment rules, quiz rules, planet data, card confirmation and overlap filtering, planet selection, Sun light calculations, cutaway timing, and screen layouts.
+
+The tests do not cover camera tracking or touch on a real device. The demo video shows the app running on an Android tablet with the printed cards. Before a museum installation, test it again on the chosen devices and under the exhibition lighting.
 
 ## Repository notes
 
-- Large binary packages and assets such as `.tgz`, `.fbx`, and `.psd` use Git LFS.
-- Unity-generated folders, build output, debug symbols, and local build backups are excluded from version control and regenerated as needed.
-- `Assets/Resources/VuforiaConfiguration.asset` contains a client-visible Vuforia license key. Use your own license for deployment and review its exposure and usage limits before distributing the project.
-- The project references [MCP for Unity](https://github.com/CoplayDev/unity-mcp) through `Packages/manifest.json` for editor tooling. It is optional for app development and is not required to run the built Android app.
-- Third-party assets retain their original ownership and licensing requirements.
+- `.tgz`, `.fbx`, `.psd`, and `.mp4` files, among others, are stored in Git LFS.
+- `Assets/Resources/VuforiaConfiguration.asset` contains a client-visible Vuforia license key. Use your own key for any deployment.
+- [MCP for Unity](https://github.com/CoplayDev/unity-mcp) is referenced in `Packages/manifest.json` as optional editor tooling. The Android app does not need it.
+- Planet models come from *The Amazing Solar System* by Inguz Media Studio. The Baloo 2 and Nunito fonts use the SIL Open Font License. Third-party assets keep their original ownership and license terms.
